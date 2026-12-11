@@ -42,28 +42,28 @@ function roundRect(x,y,w,h,r){ctx.beginPath();ctx.roundRect(x,y,w,h,r)}
 function pos(e){const r=canvas.getBoundingClientRect();return{x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height}}
 function nearest(p){let best=null,dist=Infinity;people.forEach(s=>{const d=Math.hypot((s.x-p.x)*canvas.clientWidth,(s.y-p.y)*canvas.clientHeight);if(d<dist){dist=d;best=s}});return dist<58?best:null}
 function selectPerson(p){selected=p?.id??-1;$('personName').value=p?.name||'';$('direction').value=p?.direction||'Вперёд';$('selectedName').textContent=p?p.name:'Не выбран';renderChips();draw()}
-canvas.addEventListener('pointerdown',e=>{const p=pos(e),hit=nearest(p);if(!hit)return;holdPoint=p;holdTimer=setTimeout(()=>{drag={id:hit.id,pointer:e.pointerId};selectPerson(hit);canvas.setPointerCapture(e.pointerId);$('status').textContent='Перетаскивание: перемещай фигуриста';},330)});
+canvas.addEventListener('pointerdown',e=>{if(animating)stopPlayback();const p=pos(e),hit=nearest(p);if(!hit)return;holdPoint=p;holdTimer=setTimeout(()=>{drag={id:hit.id,pointer:e.pointerId};selectPerson(hit);canvas.setPointerCapture(e.pointerId);$('status').textContent='Перетаскивание: перемещай фигуриста';},330)});
 canvas.addEventListener('pointermove',e=>{if(!drag)return;const p=pos(e),who=people.find(s=>s.id===drag.id);if(!who)return;who.x=Math.max(.04,Math.min(.96,p.x));who.y=Math.max(.04,Math.min(.96,p.y));draw()});
 function finishDrag(){clearTimeout(holdTimer);holdTimer=null;if(drag){snapshot();persist();renderChips();drag=null}}
 canvas.addEventListener('pointerup',finishDrag);canvas.addEventListener('pointercancel',finishDrag);canvas.addEventListener('lostpointercapture',finishDrag);
 function renderChips(){$('peopleChips').innerHTML='';people.forEach(p=>{const b=document.createElement('button');b.className='person-chip'+(p.id===selected?' active':'');b.textContent=p.name;b.onclick=()=>selectPerson(p);$('peopleChips').append(b)})}
 function renderSteps(){$('stepsList').innerHTML='';frames.forEach((f,i)=>{const el=document.createElement('div');el.className='step'+(i===stepIndex?' active':'');const b=document.createElement('button');b.innerHTML='<b>'+esc(f.title||('Шаг '+(i+1)))+'</b><small>'+esc(f.element||'')+' · '+((f.durationMs||2000)/1000).toFixed(1)+' сек. · '+(f.people?.length||0)+' фигур.</small>';b.onclick=()=>openStep(i);const up=document.createElement('button');up.className='mini';up.textContent='↑';up.onclick=()=>moveStep(i,-1);const down=document.createElement('button');down.className='mini';down.textContent='↓';down.onclick=()=>moveStep(i,1);const del=document.createElement('button');del.className='mini';del.textContent='×';del.onclick=()=>deleteStep(i);el.append(b,up,down,del);$('stepsList').append(el)});$('stepCounter').textContent='Шаг '+(stepIndex+1)+' / '+frames.length;const f=frames[stepIndex];if(f){$('stepTitle').value=f.title||'';$('stepElement').value=f.element||'';$('stepDuration').value=f.durationMs||2000;$('stepNote').value=f.note||''}}
-function openStep(i){snapshot();stepIndex=i;people=clone(frames[i].people);renderAll()}
-function addStepFn(){snapshot();frames.splice(stepIndex+1,0,{title:'Шаг '+(frames.length+1),element:'Переход',durationMs:2000,note:'',people:clone(people)});stepIndex++;renderAll();switchTab('steps')}
-function moveStep(i,d){const j=i+d;if(j<0||j>=frames.length)return;[frames[i],frames[j]]=[frames[j],frames[i]];if(stepIndex===i)stepIndex=j;else if(stepIndex===j)stepIndex=i;renderAll();persist()}
-function deleteStep(i){if(frames.length===1){$('status').textContent='Нельзя удалить последний шаг';return}frames.splice(i,1);stepIndex=Math.min(stepIndex,frames.length-1);people=clone(frames[stepIndex].people);renderAll();persist()}
+function openStep(i){if(animating)stopPlayback();snapshot();stepIndex=i;people=clone(frames[i].people);renderAll()}
+function addStepFn(){if(animating)stopPlayback();snapshot();frames.splice(stepIndex+1,0,{title:'Шаг '+(frames.length+1),element:'Переход',durationMs:2000,note:'',people:clone(people)});stepIndex++;renderAll();switchTab('steps')}
+function moveStep(i,d){if(animating)stopPlayback();const j=i+d;if(j<0||j>=frames.length)return;[frames[i],frames[j]]=[frames[j],frames[i]];if(stepIndex===i)stepIndex=j;else if(stepIndex===j)stepIndex=i;renderAll();persist()}
+function deleteStep(i){if(animating)stopPlayback();if(frames.length===1){$('status').textContent='Нельзя удалить последний шаг';return}frames.splice(i,1);stepIndex=Math.min(stepIndex,frames.length-1);people=clone(frames[stepIndex].people);renderAll();persist()}
 function renderAll(){ensure();renderChips();renderSteps();draw();$('warning').classList.add('hidden');$('status').textContent='Шаг '+(stepIndex+1)+' из '+frames.length}
 function switchTab(name){document.querySelectorAll('.view').forEach(v=>v.classList.toggle('hidden',v.id!==name));document.querySelectorAll('.tab[data-tab]').forEach(b=>b.classList.toggle('active',b.dataset.tab===name));if(name==='editor')setTimeout(resize,20)}
 document.querySelectorAll('.tab[data-tab]').forEach(b=>b.onclick=()=>switchTab(b.dataset.tab));
-$('addPerson').onclick=()=>{const id=nextId++,p={id,name:'Фигурист '+id,x:.25+Math.random()*.5,y:.25+Math.random()*.5,color:palette[(id-1)%palette.length],direction:'Вперёд'};people.push(p);selectPerson(p);snapshot();renderAll();persist()};
-$('removePerson').onclick=()=>{people=people.filter(p=>p.id!==selected);selectPerson(null);snapshot();renderAll();persist()};
-$('applyPerson').onclick=()=>{const p=people.find(p=>p.id===selected);if(!p)return;p.name=$('personName').value.trim()||p.name;p.direction=$('direction').value;$('selectedName').textContent=p.name;snapshot();renderAll();persist()};
+$('addPerson').onclick=()=>{if(animating)stopPlayback();const id=nextId++,p={id,name:'Фигурист '+id,x:.25+Math.random()*.5,y:.25+Math.random()*.5,color:palette[(id-1)%palette.length],direction:'Вперёд'};people.push(p);selectPerson(p);snapshot();renderAll();persist()};
+$('removePerson').onclick=()=>{if(animating)stopPlayback();people=people.filter(p=>p.id!==selected);selectPerson(null);snapshot();renderAll();persist()};
+$('applyPerson').onclick=()=>{if(animating)stopPlayback();const p=people.find(p=>p.id===selected);if(!p)return;p.name=$('personName').value.trim()||p.name;p.direction=$('direction').value;$('selectedName').textContent=p.name;snapshot();renderAll();persist()};
 $('addStep').onclick=$('addStepTop').onclick=addStepFn;
-$('applyStep').onclick=()=>{const f=frames[stepIndex];f.title=$('stepTitle').value||('Шаг '+(stepIndex+1));f.element=$('stepElement').value;f.durationMs=Math.max(250,Math.min(30000,+$('stepDuration').value||2000));f.note=$('stepNote').value;snapshot();renderAll();persist()};
+$('applyStep').onclick=()=>{if(animating)stopPlayback();const f=frames[stepIndex];f.title=$('stepTitle').value||('Шаг '+(stepIndex+1));f.element=$('stepElement').value;f.durationMs=Math.max(250,Math.min(30000,+$('stepDuration').value||2000));f.note=$('stepNote').value;snapshot();renderAll();persist()};
 $('prevStep').onclick=()=>openStep(Math.max(0,stepIndex-1));$('nextStep').onclick=()=>openStep(Math.min(frames.length-1,stepIndex+1));
 $('saveBtn').onclick=persist;
 $('exportBtn').onclick=()=>{persist();const data=localStorage.getItem('iceChoreoWeb'),blob=new Blob([data],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=(($('programName').value||'program').replace(/[^\wа-яё-]/gi,'_'))+'.json';a.click();URL.revokeObjectURL(a.href)};
-$('importFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const d=JSON.parse(await f.text());if(!Array.isArray(d.frames))throw Error('Нет списка шагов');frames=d.frames;people=d.people||frames[0].people||[];stepIndex=Math.min(d.stepIndex||0,frames.length-1);nextId=d.nextId||Math.max(0,...people.map(p=>p.id))+1;$('programName').value=d.programName||'Импортированный проект';$('discipline').value=d.discipline||'Одиночное катание';$('programType').value=d.programType||'Короткая';$('bpm').value=d.bpm||120;renderAll();persist();$('status').textContent='Проект импортирован'}catch(err){$('status').textContent='Ошибка импорта: '+err.message}e.target.value=''};
+$('importFile').onchange=async e=>{if(animating)stopPlayback();const f=e.target.files[0];if(!f)return;try{const d=JSON.parse(await f.text());if(!Array.isArray(d.frames))throw Error('Нет списка шагов');frames=d.frames;people=d.people||frames[0].people||[];stepIndex=Math.min(d.stepIndex||0,frames.length-1);nextId=d.nextId||Math.max(0,...people.map(p=>p.id))+1;$('programName').value=d.programName||'Импортированный проект';$('discipline').value=d.discipline||'Одиночное катание';$('programType').value=d.programType||'Короткая';$('bpm').value=d.bpm||120;renderAll();persist();$('status').textContent='Проект импортирован'}catch(err){$('status').textContent='Ошибка импорта: '+err.message}e.target.value=''};
 $('bpm').onchange=()=>persist();
 $('beats').onchange=()=>{const beats=+$('beats').value;if(beats){$('stepDuration').value=Math.round(60000/(+$('bpm').value||120)*beats)}};
 $('programName').onchange=$('discipline').onchange=$('programType').onchange=()=>persist();
@@ -74,26 +74,26 @@ function stopPlayback(){if(animationFrame!==null)cancelAnimationFrame(animationF
 function smoothPoint(p0,p1,p2,p3,t){const t2=t*t,t3=t2*t;return .5*((2*p1)+(-p0+p2)*t+(2*p0-5*p1+4*p2-p3)*t2+(-p0+3*p1-3*p2+p3)*t3)}
 function playSequence(){
  if(animating||!frames.length)return;
- snapshot();animating=true;$('audio').currentTime=0;$('audio').play().catch(()=>{});
+ snapshot();const playFrames=clone(frames);animating=true;$('audio').currentTime=0;$('audio').play().catch(()=>{});
  let i=stepIndex;
- const frameAt=(index,id)=>frames[Math.max(0,Math.min(frames.length-1,index))].people.find(p=>p.id===id);
+ const frameAt=(index,id)=>playFrames[Math.max(0,Math.min(playFrames.length-1,index))].people.find(p=>p.id===id);
  const begin=()=>{
   if(!animating)return;
-  if(i>=frames.length){stopPlayback();$('audio').pause();return}
-  stepIndex=i;people=clone(frames[i].people);renderAll();
-  const duration=Math.max(250,frames[i].durationMs||2000),start=performance.now();
-  const nextFrame=frames[Math.min(i+1,frames.length-1)];
+  if(i>=playFrames.length){stopPlayback();$('audio').pause();return}
+  stepIndex=i;people=clone(playFrames[i].people);renderAll();
+  const duration=Math.max(250,playFrames[i].durationMs||2000),start=performance.now();
+  const nextFrame=playFrames[Math.min(i+1,playFrames.length-1)];
   const ids=new Set([...frames[i].people.map(p=>p.id),...nextFrame.people.map(p=>p.id)]);
   const tick=now=>{
    if(!animating)return;
    const t=Math.min(1,(now-start)/duration),eased=t*t*(3-2*t);
-   people=frames[i].people.map(source=>{
+   people=playFrames[i].people.map(source=>{
     const target=nextFrame.people.find(p=>p.id===source.id);
     if(!target)return t<1?clone(source):null;
     const prev=frameAt(i-1,source.id)||source,after=frameAt(i+2,source.id)||target;
     const x=Math.max(.02,Math.min(.98,smoothPoint(prev.x,source.x,target.x,after.x,eased))),y=Math.max(.02,Math.min(.98,smoothPoint(prev.y,source.y,target.y,after.y,eased)));const dx=(target.x-source.x)*canvas.clientWidth,dy=(target.y-source.y)*canvas.clientHeight;return {...source,x,y,angle:Math.atan2(dy,dx)+Math.PI/2};
    }).filter(Boolean);
-   if(t>=1){nextFrame.people.forEach(p=>{if(!people.some(x=>x.id===p.id))people.push(clone(p))});draw();i++;if(i<frames.length){stepIndex=i;people=clone(frames[i].people);renderAll()}begin();return}
+   if(t>=1){nextFrame.people.forEach(p=>{if(!people.some(x=>x.id===p.id))people.push(clone(p))});draw();i++;if(i<playFrames.length){stepIndex=i;people=clone(playFrames[i].people);renderAll()}begin();return}
    draw();animationFrame=requestAnimationFrame(tick);
   };
   animationFrame=requestAnimationFrame(tick);
