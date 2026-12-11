@@ -1018,24 +1018,57 @@ private fun Glossary(c: Palette) {
     var category by remember { mutableStateOf("Все") }
     var selectedTerm by remember { mutableStateOf<Term?>(null) }
     var demoTerm by remember { mutableStateOf<Term?>(null) }
-    val context = LocalContext.current
     val categories = listOf("Все") + glossary.map { it.category }.distinct()
     val result = glossary.filter { (category == "Все" || it.category == category) && (it.name.contains(query, true) || it.description.contains(query, true)) }
-    Column(Modifier.fillMaxSize().padding(top = 12.dp)) {
-        Text("Словарь фигурного катания", color = c.text, fontSize = 21.sp, fontWeight = FontWeight.Bold)
-        Text("Нажми на термин, чтобы прочитать объяснение и посмотреть анимацию в 2D или 3D.", color = c.muted, fontSize = 11.sp)
-        Spacer(Modifier.height(8.dp))
-        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text("Найти термин") }, leadingIcon = { Icon(Icons.Default.Search, null) }, singleLine = true)
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { categories.forEach { FilterChip(category == it, { category = it }, label = { Text(it, fontSize = 10.sp) }) } }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(top = 4.dp, bottom = 12.dp)) {
-            items(result) { term ->
-                Card(colors = CardDefaults.cardColors(containerColor = c.panel), modifier = Modifier.fillMaxWidth().clickable { selectedTerm = term }) {
-                    Column(Modifier.padding(14.dp)) {
-                        Row { Text(term.name, color = c.text, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f)); Text(term.category, color = c.accent, fontSize = 10.sp) }
-                        Spacer(Modifier.height(5.dp))
-                        Text(term.description, color = c.muted, fontSize = 13.sp)
-                        Text("Подробнее  →", color = c.accent, fontSize = 11.sp, modifier = Modifier.padding(top = 7.dp))
+
+    // Один LazyColumn для всего экрана: заголовок, поиск, фильтры и карточки.
+    // Это исключает вложенное измерение списка и появление пустой области над терминами.
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(start = 0.dp, end = 0.dp, top = 8.dp, bottom = 16.dp)
+    ) {
+        item {
+            Text("Словарь фигурного катания", color = c.text, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+            Text("Нажми на термин, чтобы прочитать объяснение и посмотреть анимацию в 2D или 3D.", color = c.muted, fontSize = 11.sp)
+        }
+        item {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = { Text("Найти термин") },
+                leadingIcon = { Icon(Icons.Default.Search, null) },
+                singleLine = true
+            )
+        }
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                categories.forEach { itemCategory ->
+                    FilterChip(
+                        selected = category == itemCategory,
+                        onClick = { category = itemCategory },
+                        label = { Text(itemCategory, fontSize = 10.sp) }
+                    )
+                }
+            }
+        }
+        items(result, key = { it.name }) { term ->
+            Card(
+                colors = CardDefaults.cardColors(containerColor = c.panel),
+                modifier = Modifier.fillMaxWidth().clickable { selectedTerm = term }
+            ) {
+                Column(Modifier.padding(14.dp)) {
+                    Row {
+                        Text(term.name, color = c.text, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        Text(term.category, color = c.accent, fontSize = 10.sp)
                     }
+                    Spacer(Modifier.height(5.dp))
+                    Text(term.description, color = c.muted, fontSize = 13.sp)
+                    Text("Подробнее  →", color = c.accent, fontSize = 11.sp, modifier = Modifier.padding(top = 7.dp))
                 }
             }
         }
