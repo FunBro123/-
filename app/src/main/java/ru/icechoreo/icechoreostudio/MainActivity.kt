@@ -33,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -53,6 +54,9 @@ class MainActivity : ComponentActivity() {
 private fun App() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val audio = remember { AudioController(context) }
+    DisposableEffect(audio) { onDispose { audio.release() } }
+    var playbackJob by remember { mutableStateOf<Job?>(null) }
     var skin by remember { mutableStateOf(Skin.DARK) }
     var tab by remember { mutableStateOf(Tab.EDITOR) }
     var programName by remember { mutableStateOf("Моя программа") }
@@ -148,45 +152,68 @@ private fun App() {
         selected = people.firstOrNull()?.id ?: -1
         message = "Шаг удалён"
     }
+    fun stopPlayback() {
+        playbackJob?.cancel()
+        playbackJob = null
+        playing = false
+        audio.pause()
+        message = "Воспроизведение остановлено"
+    }
     fun play() {
         if (playing) return
         syncFrame()
-        if (stepIndex >= frames.lastIndex) { message = "Добавь следующий шаг для просмотра движения"; return }
-        val targetFrame = frames[stepIndex + 1]
-        val target = targetFrame.people
-        if (people.isEmpty() || target.isEmpty()) { message = "Добавь фигуристов"; return }
-        val start = people.map { it.copy() }
-        var risk = false
-        val common = start.mapNotNull { a -> target.firstOrNull { it.id == a.id }?.let { a to it } }
-        for (i in common.indices) for (j in i + 1 until common.size) {
-            val a0 = common[i].first; val a1 = common[i].second
-            val b0 = common[j].first; val b1 = common[j].second
-            val rx = a0.x - b0.x
-            val ry = a0.y - b0.y
-            val vx = (a1.x - a0.x) - (b1.x - b0.x)
-            val vy = (a1.y - a0.y) - (b1.y - b0.y)
-            val speedSquared = vx * vx + vy * vy
-            val t = if (speedSquared > 0.000001f) (-(rx * vx + ry * vy) / speedSquared).coerceIn(0f, 1f) else 0f
-            val closestX = rx + vx * t
-            val closestY = ry + vy * t
-            if (hypot(closestX.toDouble(), closestY.toDouble()) < .10) risk = true
+        if (frames.size < 2) { message = "Добавь хотя бы два шага"; return }
+        if (stepIndex >= frames.lastIndex) {
+            stepIndex = 0
+            people = frames.first().people.map { it.copy() }
         }
-        if (risk) message = "Внимание: возможное пересечение траекторий"
+        val sequence = frames.toList()
         playing = true
-        scope.launch {
-            val animationFrames = (targetFrame.durationMs / 35).coerceIn(12, 240)
-            for (n in 1..animationFrames) {
-                progress = n / animationFrames.toFloat()
-                people = start.map { a ->
-                    val b = target.firstOrNull { it.id == a.id } ?: a
-                    a.copy(x = a.x + (b.x - a.x) * progress, y = a.y + (b.y - a.y) * progress)
-                } + target.filter { t -> start.none { it.id == t.id } }
-                delay((targetFrame.durationMs / animationFrames).toLong())
+        audio.playFromStart()
+        playbackJob = scope.launch {
+            try {
+                for (nextIndex in (stepIndex + 1)..sequence.lastIndex) {
+                    val targetFrame = sequence[nextIndex]
+                    val target = targetFrame.people
+                    val start = people.map { it.copy() }
+                    if (start.isEmpty() || target.isEmpty()) {
+                        message = "В одном из шагов нет фигуристов"
+                        break
+                    }
+                    val common = start.mapNotNull { a -> target.firstOrNull { it.id == a.id }?.let { a to it } }
+                    var risk = false
+                    for (i in common.indices) for (j in i + 1 until common.size) {
+                        val a0 = common[i].first; val a1 = common[i].second
+                        val b0 = common[j].first; val b1 = common[j].second
+                        val rx = a0.x - b0.x
+                        val ry = a0.y - b0.y
+                        val vx = (a1.x - a0.x) - (b1.x - b0.x)
+                        val vy = (a1.y - a0.y) - (b1.y - b0.y)
+                        val speedSquared = vx * vx + vy * vy
+                        val t = if (speedSquared > 0.000001f) (-(rx * vx + ry * vy) / speedSquared).coerceIn(0f, 1f) else 0f
+                        if (hypot((rx + vx * t).toDouble(), (ry + vy * t).toDouble()) < .10) risk = true
+                    }
+                    if (risk) message = "Внимание: возможное пересечение траекторий на шаге ${nextIndex + 1}"
+                    val animationFrames = (targetFrame.durationMs / 35).coerceIn(12, 240)
+                    for (n in 1..animationFrames) {
+                        progress = n / animationFrames.toFloat()
+                        people = start.map { a ->
+                            val b = target.firstOrNull { it.id == a.id } ?: a
+                            a.copy(x = a.x + (b.x - a.x) * progress, y = a.y + (b.y - a.y) * progress)
+                        } + target.filter { t -> start.none { it.id == t.id } }
+                        delay((targetFrame.durationMs / animationFrames).toLong())
+                    }
+                    people = target.map { it.copy() }
+                    stepIndex = nextIndex
+                    frames = frames.toMutableList().also { it[nextIndex] = it[nextIndex].copy(people = people) }
+                    progress = 0f
+                }
+                if (stepIndex == sequence.lastIndex) message = "Программа завершена"
+            } finally {
+                playing = false
+                playbackJob = null
+                audio.pause()
             }
-            people = target.map { it.copy() }
-            stepIndex++
-            frames = frames.toMutableList().also { it[stepIndex] = it[stepIndex].copy(people = people) }
-            playing = false; progress = 0f; message = "Переход завершён"
         }
     }
 
@@ -243,11 +270,11 @@ private fun App() {
                     Icon(Icons.Default.Info, null, tint = p.accent, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(8.dp)); Text(message, color = p.text, fontSize = 12.sp)
                 }
                 when (tab) {
-                    Tab.EDITOR -> Editor(p, people, frames, selected, threeD, playing, stepIndex, frames.size, chosen, bpm, { bpm = it.coerceIn(30, 300) },
+                    Tab.EDITOR -> Editor(p, people, frames, selected, threeD, playing, stepIndex, frames.size, chosen, bpm, { bpm = it.coerceIn(30, 300) }, audio,
                         { threeD = !threeD }, { selected = it },
                         { id, x, y -> people = people.map { s -> if (s.id == id) s.copy(x = x.coerceIn(.04f, .96f), y = y.coerceIn(.04f, .96f)) else s }; syncFrame() },
                         { addDialog = true }, { people = people.filterNot { it.id == selected }; selected = people.firstOrNull()?.id ?: -1; syncFrame() },
-                        { play() }, { addFrame() }, { renameDialog = true },
+                        { play() }, { stopPlayback() }, { addFrame() }, { renameDialog = true },
                         { id, direction -> people = people.map { if (it.id == id) it.copy(direction = direction) else it }; syncFrame() })
                     Tab.STEPS -> Steps(p, frames, stepIndex, bpm, { openFrame(it) }, { addFrame() }, { i, title, element, duration, note -> if (i in frames.indices) frames = frames.toMutableList().also { it[i] = it[i].copy(title = title, element = element, durationMs = duration.coerceIn(250, 30000), note = note) }; message = "Параметры шага обновлены" }, { from, to -> moveFrame(from, to) }, { deleteFrame(it) })
                     Tab.WORDS -> Glossary(p)
@@ -279,9 +306,9 @@ private data class Palette(val bg: Color, val panel: Color, val text: Color, val
 
 @Composable
 private fun Editor(
-    c: Palette, people: List<Person>, frames: List<Frame>, selected: Int, threeD: Boolean, playing: Boolean, step: Int, count: Int, chosen: Person?, bpm: Int, setBpm: (Int) -> Unit,
+    c: Palette, people: List<Person>, frames: List<Frame>, selected: Int, threeD: Boolean, playing: Boolean, step: Int, count: Int, chosen: Person?, bpm: Int, setBpm: (Int) -> Unit, audio: AudioController,
     toggle3d: () -> Unit, select: (Int) -> Unit, move: (Int, Float, Float) -> Unit,
-    add: () -> Unit, remove: () -> Unit, play: () -> Unit, addStep: () -> Unit, rename: () -> Unit,
+    add: () -> Unit, remove: () -> Unit, play: () -> Unit, stop: () -> Unit, addStep: () -> Unit, rename: () -> Unit,
     direction: (Int, String) -> Unit
 ) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -308,12 +335,13 @@ private fun Editor(
                 }
             }
         }
-        MusicPanel(c, bpm, setBpm)
+        MusicPanel(c, bpm, setBpm, audio)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Шаг " + (step + 1) + " / " + count, color = c.muted, modifier = Modifier.weight(1f))
             OutlinedButton(onClick = addStep) { Icon(Icons.Default.Add, null); Text("Шаг") }
             Spacer(Modifier.width(6.dp))
-            Button(onClick = play, enabled = !playing) { Icon(Icons.Default.PlayArrow, null); Text(if (playing) "Идёт..." else "Просмотр") }
+            Button(onClick = play, enabled = !playing) { Icon(Icons.Default.PlayArrow, null); Text("Воспроизвести") }
+            if (playing) OutlinedButton(onClick = stop) { Icon(Icons.Default.Stop, null); Text("Стоп") }
         }
     }
 }
@@ -376,35 +404,93 @@ private fun Rink(c: Palette, people: List<Person>, frames: List<Frame>, selected
 }
 
 
-@Composable
-private fun MusicPanel(c: Palette, bpm: Int, setBpm: (Int) -> Unit) {
-    val context = LocalContext.current
-    var audioName by remember { mutableStateOf("Музыка не выбрана") }
-    var player by remember { mutableStateOf<MediaPlayer?>(null) }
-    var isPlaying by remember { mutableStateOf(false) }
-    var duration by remember { mutableIntStateOf(0) }
-    var position by remember { mutableIntStateOf(0) }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
+private class AudioController(private val context: Context) {
+    var player by mutableStateOf<MediaPlayer?>(null)
+        private set
+    var audioName by mutableStateOf("Музыка не выбрана")
+        private set
+    var isPlaying by mutableStateOf(false)
+        private set
+    var duration by mutableIntStateOf(0)
+        private set
+    var position by mutableIntStateOf(0)
+        private set
+
+    fun load(uri: Uri) {
+        try {
             try { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
             player?.release()
             player = null
+            isPlaying = false
             audioName = uri.lastPathSegment?.substringAfterLast('/')?.take(28) ?: "Аудиофайл выбран"
             val created = MediaPlayer.create(context, uri)
             if (created != null) {
                 player = created
                 duration = created.duration
                 position = 0
-                isPlaying = false
-            } else audioName = "Не удалось открыть аудио"
+                created.setOnCompletionListener {
+                    isPlaying = false
+                    position = duration
+                }
+            } else {
+                audioName = "Не удалось открыть аудио"
+                duration = 0
+                position = 0
+            }
+        } catch (_: Exception) {
+            audioName = "Ошибка загрузки аудио"
         }
     }
-    DisposableEffect(Unit) { onDispose { player?.release(); player = null } }
-    LaunchedEffect(player, isPlaying) {
-        while (isPlaying && player != null) {
-            val current = player ?: break
-            position = try { current.currentPosition } catch (_: Exception) { 0 }
-            if (!current.isPlaying) { isPlaying = false; break }
+
+    fun playFromStart() {
+        val current = player ?: return
+        try {
+            current.seekTo(0)
+            position = 0
+            current.start()
+            isPlaying = true
+        } catch (_: Exception) { isPlaying = false }
+    }
+
+    fun togglePlayback() {
+        val current = player ?: return
+        try {
+            if (isPlaying) pause()
+            else {
+                if (position >= duration && duration > 0) current.seekTo(0)
+                current.start()
+                isPlaying = true
+            }
+        } catch (_: Exception) { isPlaying = false }
+    }
+
+    fun pause() {
+        try { if (player?.isPlaying == true) player?.pause() } catch (_: Exception) { }
+        isPlaying = false
+    }
+
+    fun seekTo(value: Int) {
+        position = value.coerceIn(0, duration)
+        try { player?.seekTo(position) } catch (_: Exception) { }
+    }
+
+    fun release() {
+        try { player?.release() } catch (_: Exception) { }
+        player = null
+        isPlaying = false
+    }
+}
+
+@Composable
+private fun MusicPanel(c: Palette, bpm: Int, setBpm: (Int) -> Unit, audio: AudioController) {
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) audio.load(uri)
+    }
+    LaunchedEffect(audio.player, audio.isPlaying) {
+        while (audio.isPlaying && audio.player != null) {
+            val current = audio.player ?: break
+            audio.position = try { current.currentPosition } catch (_: Exception) { audio.position }
+            if (!current.isPlaying) { audio.isPlaying = false; break }
             delay(250)
         }
     }
@@ -414,19 +500,17 @@ private fun MusicPanel(c: Palette, bpm: Int, setBpm: (Int) -> Unit) {
                 Icon(Icons.Default.MusicNote, null, tint = c.accent)
                 Spacer(Modifier.width(6.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("Музыкальная синхронизация", color = c.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    Text(audioName, color = c.muted, fontSize = 10.sp, maxLines = 1)
+                    Text("Музыка программы", color = c.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text(audio.audioName, color = c.muted, fontSize = 10.sp, maxLines = 1)
                 }
                 OutlinedButton(onClick = { picker.launch(arrayOf("audio/*")) }, contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp)) { Text("Выбрать", fontSize = 10.sp) }
-                IconButton(enabled = player != null, onClick = {
-                    val p = player ?: return@IconButton
-                    if (isPlaying) { p.pause(); isPlaying = false }
-                    else { if (position >= duration && duration > 0) p.seekTo(0); p.start(); isPlaying = true }
-                }) { Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, if (isPlaying) "Пауза" else "Играть", tint = c.accent) }
+                IconButton(enabled = audio.player != null, onClick = { audio.togglePlayback() }) {
+                    Icon(if (audio.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, if (audio.isPlaying) "Пауза" else "Играть", tint = c.accent)
+                }
             }
-            if (duration > 0) {
-                Slider(value = position.toFloat().coerceIn(0f, duration.toFloat()), onValueChange = { position = it.toInt() }, onValueChangeFinished = { player?.seekTo(position) }, valueRange = 0f..duration.toFloat())
-                Text("%02d:%02d / %02d:%02d".format(position / 60000, (position / 1000) % 60, duration / 60000, (duration / 1000) % 60), color = c.muted, fontSize = 9.sp)
+            if (audio.duration > 0) {
+                Slider(value = audio.position.toFloat().coerceIn(0f, audio.duration.toFloat()), onValueChange = { audio.position = it.toInt() }, onValueChangeFinished = { audio.seekTo(audio.position) }, valueRange = 0f..audio.duration.toFloat())
+                Text("%02d:%02d / %02d:%02d".format(audio.position / 60000, (audio.position / 1000) % 60, audio.duration / 60000, (audio.duration / 1000) % 60), color = c.muted, fontSize = 9.sp)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Темп (BPM)", color = c.muted, fontSize = 10.sp)
@@ -434,10 +518,10 @@ private fun MusicPanel(c: Palette, bpm: Int, setBpm: (Int) -> Unit) {
                 OutlinedTextField(value = bpm.toString(), onValueChange = { setBpm(it.filter(Char::isDigit).take(3).toIntOrNull() ?: bpm) }, modifier = Modifier.width(78.dp), singleLine = true, textStyle = androidx.compose.ui.text.TextStyle(fontSize = 12.sp))
                 Text(" • Доля: " + "%.2f".format(60f / bpm) + " с", color = c.muted, fontSize = 10.sp)
             }
+            Text("При запуске программы музыка начинается с начала и звучит во время последовательности шагов.", color = c.muted, fontSize = 9.sp)
         }
     }
 }
-
 @Composable
 private fun Steps(c: Palette, frames: List<Frame>, current: Int, bpm: Int, select: (Int) -> Unit, add: () -> Unit, update: (Int, String, String, Int, String) -> Unit, reorder: (Int, Int) -> Unit, delete: (Int) -> Unit) {
     var editing by remember { mutableIntStateOf(-1) }
