@@ -572,16 +572,33 @@ private class Rink3DRenderer : GLSurfaceView.Renderer {
         val y = (p.y - .5f) * 12f
         val col = color(p.color, 1f)
         val highlight = if (p.id == selected) floatArrayOf(1f, .86f, .30f, 1f) else floatArrayOf(.94f,.97f,1f,1f)
-        // Shadow, torso, head, arms and legs are independent 3D primitives.
+        val angle = when (p.direction) {
+            "Назад" -> Math.PI
+            "Вращение" -> Math.PI / 4.0
+            "Дуга" -> -Math.PI / 5.0
+            else -> 0.0
+        }
+        fun point(localX: Float, localY: Float): Pair<Float, Float> {
+            val rx = localX * kotlin.math.cos(angle) - localY * kotlin.math.sin(angle)
+            val ry = localX * kotlin.math.sin(angle) + localY * kotlin.math.cos(angle)
+            return Pair(x + rx.toFloat(), y + ry.toFloat())
+        }
+        val armLeft = point(-.29f, -.02f)
+        val armRight = point(.29f, .02f)
+        val legLeft = point(-.20f, -.16f)
+        val legRight = point(.20f, .16f)
+        val skateLeft = point(-.32f, -.22f)
+        val skateRight = point(.32f, .22f)
+        // Direction is represented by rotating the limb pose on the ice plane.
         drawSphere(x, y, .11f, .34f, .10f, .025f, floatArrayOf(.12f,.18f,.22f,.28f))
         drawSegment(x, y, .20f, x, y, .92f, .105f, col)
         drawSphere(x, y, 1.13f, .19f, .19f, .19f, floatArrayOf(1f,.79f,.63f,1f))
-        drawSegment(x, y, .78f, x-.29f, y-.02f, .46f, .055f, highlight)
-        drawSegment(x, y, .78f, x+.29f, y+.02f, .46f, .055f, highlight)
-        drawSegment(x, y, .22f, x-.20f, y-.16f, .035f, .065f, highlight)
-        drawSegment(x, y, .22f, x+.20f, y+.16f, .035f, .065f, highlight)
-        drawSegment(x-.22f, y-.16f, .035f, x-.32f, y-.22f, .02f, .035f, floatArrayOf(.18f,.25f,.31f,1f))
-        drawSegment(x+.22f, y+.16f, .035f, x+.32f, y+.22f, .02f, .035f, floatArrayOf(.18f,.25f,.31f,1f))
+        drawSegment(x, y, .78f, armLeft.first, armLeft.second, .46f, .055f, highlight)
+        drawSegment(x, y, .78f, armRight.first, armRight.second, .46f, .055f, highlight)
+        drawSegment(x, y, .22f, legLeft.first, legLeft.second, .035f, .065f, highlight)
+        drawSegment(x, y, .22f, legRight.first, legRight.second, .035f, .065f, highlight)
+        drawSegment(legLeft.first, legLeft.second, .035f, skateLeft.first, skateLeft.second, .02f, .035f, floatArrayOf(.18f,.25f,.31f,1f))
+        drawSegment(legRight.first, legRight.second, .035f, skateRight.first, skateRight.second, .02f, .035f, floatArrayOf(.18f,.25f,.31f,1f))
     }
 
     private fun drawSphere(x: Float, y: Float, z: Float, sx: Float, sy: Float, sz: Float, color: FloatArray) {
