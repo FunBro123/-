@@ -52,7 +52,7 @@ private enum class Tab(val title: String) { EDITOR("Площадка"), STEPS("�
 private enum class Skin { DARK, LIGHT, NEON }
 private data class Person(val id: Int, val name: String, val x: Float, val y: Float, val color: Long, val direction: String = "Вперёд")
 private data class Frame(val title: String, val people: List<Person>, val element: String = "Переход", val durationMs: Int = 2000, val note: String = "")
-private data class Term(val name: String, val category: String, val description: String, val detail: String, val videoQuery: String)
+private data class Term(val name: String, val category: String, val description: String, val detail: String = "", val videoQuery: String = "")
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); setContent { App() } }
