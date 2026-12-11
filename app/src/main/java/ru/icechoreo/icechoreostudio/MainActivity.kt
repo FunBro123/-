@@ -51,7 +51,7 @@ private enum class Tab(val title: String) { EDITOR("Площадка"), STEPS("�
 private enum class Skin { DARK, LIGHT, NEON }
 private data class Person(val id: Int, val name: String, val x: Float, val y: Float, val color: Long, val direction: String = "Вперёд")
 private data class Frame(val title: String, val people: List<Person>, val element: String = "Переход", val durationMs: Int = 2000, val note: String = "")
-private data class Term(val name: String, val category: String, val description: String)
+private data class Term(val name: String, val category: String, val description: String, val detail: String, val videoQuery: String)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); setContent { App() } }
@@ -381,13 +381,30 @@ private fun Rink(c: Palette, people: List<Person>, frames: List<Frame>, selected
             onDispose { glView?.onPause() }
         }
         Box(modifier.clip(RoundedCornerShape(20.dp)).border(1.dp, c.accent.copy(alpha = .4f), RoundedCornerShape(20.dp))
-            .pointerInput(glView) {
+            .pointerInput(glView, people, selected) {
                 awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
+                    val down = awaitFirstDown(requireUnconsumed = false)
                     var previousCentroidX = 0f
                     var previousDistance = 0f
                     var multiTouchStarted = false
-                    do {
+                    var activeId = -1
+                    var dragging = false
+                    val longPress = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                        do {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            if (event.changes.count { it.pressed } >= 2) return@withTimeoutOrNull null
+                        } while (event.changes.any { it.pressed })
+                        null
+                    }
+                    // If the finger is still down after the long-press timeout, begin moving the nearest skater.
+                    if (down.pressed && longPress == null) {
+                        val nx = (down.position.x / size.width).coerceIn(0f, 1f)
+                        val ny = (down.position.y / size.height).coerceIn(0f, 1f)
+                        val nearest = people.minByOrNull { hypot((it.x - nx).toDouble(), (it.y - ny).toDouble()) }
+                        activeId = if (nearest != null && hypot((nearest.x - nx).toDouble(), (nearest.y - ny).toDouble()) <= .16) nearest.id else -1
+                        if (activeId > 0) { select(activeId); dragging = true; down.consume() }
+                    }
+                    while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         val pressed = event.changes.filter { it.pressed }
                         if (pressed.size >= 2) {
@@ -398,10 +415,9 @@ private fun Rink(c: Palette, people: List<Person>, frames: List<Frame>, selected
                             val dy = first.y - second.y
                             val distance = kotlin.math.sqrt(dx * dx + dy * dy).coerceAtLeast(1f)
                             if (multiTouchStarted) {
-                                val zoomDelta = ((previousDistance / distance - 1f) * 5f).coerceIn(-2f, 2f)
                                 glView?.renderer?.adjustCamera(
                                     yawDelta = (centroidX - previousCentroidX) * .10f,
-                                    zoomDelta = zoomDelta
+                                    zoomDelta = ((previousDistance / distance - 1f) * 5f).coerceIn(-2f, 2f)
                                 )
                             }
                             previousCentroidX = centroidX
@@ -410,24 +426,18 @@ private fun Rink(c: Palette, people: List<Person>, frames: List<Frame>, selected
                             event.changes.forEach { if (it.pressed) it.consume() }
                         } else {
                             multiTouchStarted = false
+                            if (dragging && pressed.isNotEmpty()) {
+                                val point = pressed.first().position
+                                move(activeId, point.x / size.width, point.y / size.height)
+                                event.changes.forEach { if (it.pressed) it.consume() }
+                            }
                         }
-                    } while (event.changes.any { it.pressed })
+                        if (pressed.isEmpty()) break
+                    }
                 }
             }) {
             AndroidView(
-                modifier = Modifier.fillMaxSize().pointerInput(people, selected) {
-                    var active = selected
-                    detectDragGesturesAfterLongPress(onDragStart = { point ->
-                        val nx = (point.x / size.width).coerceIn(0f, 1f)
-                        val ny = (point.y / size.height).coerceIn(0f, 1f)
-                        val nearest = people.minByOrNull { hypot((it.x - nx).toDouble(), (it.y - ny).toDouble()) }
-                        active = if (nearest != null && hypot((nearest.x - nx).toDouble(), (nearest.y - ny).toDouble()) <= .14) nearest.id else -1
-                        if (active > 0) select(active)
-                    }, onDrag = { change, _ ->
-                        change.consume()
-                        if (active > 0) move(active, change.position.x / size.width, change.position.y / size.height)
-                    })
-                },
+                modifier = Modifier.fillMaxSize(),
                 factory = { ctx -> OpenGlRinkView(ctx).also { glView = it } },
                 update = { it.renderer.setScene(people, frames, selected) }
             )
