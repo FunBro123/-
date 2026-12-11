@@ -574,7 +574,7 @@ private class Rink3DRenderer : GLSurfaceView.Renderer {
         val highlight = if (p.id == selected) floatArrayOf(1f, .86f, .30f, 1f) else floatArrayOf(.94f,.97f,1f,1f)
         val angle = when (p.direction) {
             "Назад" -> Math.PI
-            "Вращение" -> Math.PI / 4.0
+            "Вращение" -> (System.nanoTime() / 1_000_000_000.0 * 2.4) % (Math.PI * 2.0)
             "Дуга" -> -Math.PI / 5.0
             else -> 0.0
         }
