@@ -158,6 +158,31 @@ private fun App() {
         }
     }
 
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) {
+            try {
+                val raw = context.getSharedPreferences("choreo", Context.MODE_PRIVATE).getString("data", null)
+                    ?: error("Сначала сохрани программу")
+                context.contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { it.write(raw) }
+                    ?: error("Не удалось открыть файл")
+                message = "Проект экспортирован"
+            } catch (e: Exception) { message = "Ошибка экспорта: ${e.message ?: "неизвестная ошибка"}" }
+        }
+    }
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            try {
+                val raw = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                    ?: error("Не удалось прочитать файл")
+                JSONObject(raw).getJSONArray("frames")
+                context.getSharedPreferences("choreo", Context.MODE_PRIVATE).edit().putString("data", raw).commit()
+                load()
+            } catch (e: Exception) { message = "Не удалось импортировать проект: ${e.message ?: "неверный файл"}" }
+        }
+    }
+    fun exportProject() { save(); exportLauncher.launch("${programName.replace(Regex("[^A-Za-zА-Яа-я0-9_-]"), "_")}.json") }
+    fun importProject() { importLauncher.launch(arrayOf("application/json", "text/*")) }
+
     MaterialTheme(colorScheme = if (skin == Skin.LIGHT) lightColorScheme(primary = Color(0xFF176B87), background = p.bg, surface = p.panel) else darkColorScheme(primary = p.accent, background = p.bg, surface = p.panel)) {
         Scaffold(
             containerColor = p.bg,
@@ -194,7 +219,7 @@ private fun App() {
                         { id, direction -> people = people.map { if (it.id == id) it.copy(direction = direction) else it }; syncFrame() })
                     Tab.STEPS -> Steps(p, frames, stepIndex, bpm, { openFrame(it) }, { addFrame() }, { i, title, element, duration, note -> if (i in frames.indices) frames = frames.toMutableList().also { it[i] = it[i].copy(title = title, element = element, durationMs = duration.coerceIn(250, 30000), note = note) }; message = "Параметры шага обновлены" })
                     Tab.WORDS -> Glossary(p)
-                    Tab.SETTINGS -> Settings(p, skin, discipline, programType, { skin = it }, { discipline = it }, { programType = it }, { save() }, { load() })
+                    Tab.SETTINGS -> Settings(p, skin, discipline, programType, { skin = it }, { discipline = it }, { programType = it }, { save() }, { load() }, { exportProject() }, { importProject() })
                 }
             }
         }
@@ -461,7 +486,7 @@ private fun Glossary(c: Palette) {
 }
 
 @Composable
-private fun Settings(c: Palette, skin: Skin, discipline: String, type: String, setSkin: (Skin) -> Unit, setDiscipline: (String) -> Unit, setType: (String) -> Unit, save: () -> Unit, load: () -> Unit) {
+private fun Settings(c: Palette, skin: Skin, discipline: String, type: String, setSkin: (Skin) -> Unit, setDiscipline: (String) -> Unit, setType: (String) -> Unit, save: () -> Unit, load: () -> Unit, export: () -> Unit, import: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Настройки программы", color = c.text, fontSize = 21.sp, fontWeight = FontWeight.Bold)
         SettingCard(c, "Оформление") {
@@ -479,7 +504,19 @@ private fun Settings(c: Palette, skin: Skin, discipline: String, type: String, s
                 Row(Modifier.fillMaxWidth().clickable { setType(value) }, verticalAlignment = Alignment.CenterVertically) { RadioButton(type == value, { setType(value) }); Text(value, color = c.text, fontSize = 13.sp) }
             }
         }
-        SettingCard(c, "Данные") { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { OutlinedButton(onClick = save, modifier = Modifier.weight(1f)) { Icon(Icons.Default.Save, null); Text("Сохранить") }; OutlinedButton(onClick = load, modifier = Modifier.weight(1f)) { Icon(Icons.Default.FolderOpen, null); Text("Загрузить") } } }
+        SettingCard(c, "Данные проекта") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = save, modifier = Modifier.weight(1f)) { Icon(Icons.Default.Save, null); Text("Сохранить") }
+                    OutlinedButton(onClick = load, modifier = Modifier.weight(1f)) { Icon(Icons.Default.FolderOpen, null); Text("Загрузить") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = export, modifier = Modifier.weight(1f)) { Icon(Icons.Default.FileUpload, null); Text("Экспорт JSON") }
+                    OutlinedButton(onClick = import, modifier = Modifier.weight(1f)) { Icon(Icons.Default.FileDownload, null); Text("Импорт JSON") }
+                }
+                Text("Экспорт создаёт файл проекта, который можно перенести на другое устройство или сохранить отдельно.", color = c.muted, fontSize = 10.sp)
+            }
+        }
         Text("Версия 1.0.0 • Проверка траекторий и 3D-визуализация будут расширяться в следующих версиях. Текущая схема предназначена для предварительного планирования.", color = c.muted, fontSize = 11.sp)
     }
 }
