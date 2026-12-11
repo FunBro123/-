@@ -966,7 +966,14 @@ private val glossary = listOf(
     Term("Шаговая дорожка", "Композиция", "Связка шагов, поворотов и движений на льду."),
     Term("Хореографическая дорожка", "Композиция", "Последовательность выразительных движений и позиций."),
     Term("Выезд", "Прыжки", "Контролируемое продолжение скольжения после приземления."),
-    Term("Перетяжка", "Скольжение", "Переход с одного ребра на другое без смены ноги.")
+    Term("Перетяжка", "Скольжение", "Переход с одного ребра на другое без смены ноги."),
+    Term("Блок", "Синхронное катание", "Несколько параллельных линий команды сохраняют интервалы и общую геометрию."),
+    Term("Линия", "Синхронное катание", "Фигуристы выстраиваются в линию и синхронно выполняют движения."),
+    Term("Круг", "Синхронное катание", "Команда образует круг и движется по общей окружности."),
+    Term("Колесо", "Синхронное катание", "Фигуристы образуют лучи вокруг общего центра."),
+    Term("Пересечение", "Синхронное катание", "Две линии команды проходят через общую зону по согласованным траекториям."),
+    Term("Вертушка", "Синхронное катание", "Команда вращает построение вокруг общего центра."),
+    Term("Мельница", "Синхронное катание", "Вращательное перестроение линий или лучей вокруг центра.")
 )
 
 @Composable
@@ -974,12 +981,13 @@ private fun Glossary(c: Palette) {
     var query by remember { mutableStateOf("") }
     var category by remember { mutableStateOf("Все") }
     var selectedTerm by remember { mutableStateOf<Term?>(null) }
+    var demoTerm by remember { mutableStateOf<Term?>(null) }
     val context = LocalContext.current
     val categories = listOf("Все") + glossary.map { it.category }.distinct()
     val result = glossary.filter { (category == "Все" || it.category == category) && (it.name.contains(query, true) || it.description.contains(query, true)) }
     Column(Modifier.fillMaxSize().padding(top = 12.dp)) {
         Text("Словарь фигурного катания", color = c.text, fontSize = 21.sp, fontWeight = FontWeight.Bold)
-        Text("Нажми на термин, чтобы открыть подробное объяснение и видео.", color = c.muted, fontSize = 11.sp)
+        Text("Нажми на термин, чтобы прочитать объяснение и посмотреть анимацию в 2D или 3D.", color = c.muted, fontSize = 11.sp)
         Spacer(Modifier.height(8.dp))
         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text("Найти термин") }, leadingIcon = { Icon(Icons.Default.Search, null) }, singleLine = true)
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { categories.forEach { FilterChip(category == it, { category = it }, label = { Text(it, fontSize = 10.sp) }) } }
@@ -1019,15 +1027,95 @@ private fun Glossary(c: Palette) {
                     Spacer(Modifier.height(8.dp))
                     Text(explanation, color = c.text, fontSize = 14.sp)
                     Spacer(Modifier.height(16.dp))
-                    Text(
-                        "Если хотите посмотреть, как выполнять «${term.name}», то введите в поиск в браузере Google Chrome: «${searchTerm}».",
-                        color = c.muted,
-                        fontSize = 12.sp
-                    )
+                    Text("Учебная схема показывает общий принцип движения.", color = c.muted, fontSize = 12.sp)
+                    Spacer(Modifier.height(12.dp))
+                    Button(onClick = { demoTerm = term }, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Default.PlayArrow, null)
+                        Text("Показать как выполнить «${term.name}»")
+                    }
                 }
             },
             confirmButton = { TextButton(onClick = { selectedTerm = null }) { Text("Закрыть") } }
         )
+    }
+}
+
+
+    demoTerm?.let { term -> TechniqueDemoDialog(c, term, { demoTerm = null }) }
+}
+
+@Composable
+private fun TechniqueDemoDialog(c: Palette, term: Term, close: () -> Unit) {
+    var threeD by remember { mutableStateOf(false) }
+    val frames = remember(term.name) { demoFormation(term.name) }
+    var people by remember(term.name) { mutableStateOf(frames.first().people) }
+    val scope = rememberCoroutineScope()
+    var job by remember { mutableStateOf<Job?>(null) }
+    fun playDemo() {
+        job?.cancel()
+        job = scope.launch {
+            var index = 0
+            while (true) {
+                val from = frames[index % frames.size].people
+                val to = frames[(index + 1) % frames.size].people
+                for (n in 0..40) {
+                    val t = n / 40f
+                    people = from.map { a ->
+                        val b = to.firstOrNull { it.id == a.id } ?: a
+                        a.copy(x = a.x + (b.x - a.x) * t, y = a.y + (b.y - a.y) * t)
+                    }
+                    delay(35)
+                }
+                index = (index + 1) % frames.size
+            }
+        }
+    }
+    LaunchedEffect(term.name) { playDemo() }
+    DisposableEffect(Unit) { onDispose { job?.cancel() } }
+    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxWidth().padding(12.dp), shape = RoundedCornerShape(22.dp), color = c.bg) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Как выполняется: ${term.name}", color = c.text, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    IconButton(onClick = close) { Icon(Icons.Default.Close, "Закрыть", tint = c.text) }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(!threeD, { threeD = false }, label = { Text("2D") })
+                    FilterChip(threeD, { threeD = true }, label = { Text("3D") })
+                }
+                Rink(c, people, frames, -1, threeD, {}, { _, _, _ -> }, Modifier.fillMaxWidth().height(360.dp))
+                OutlinedButton(onClick = close, modifier = Modifier.fillMaxWidth()) { Text("Закрыть") }
+            }
+        }
+    }
+}
+
+private fun demoFormation(term: String): List<Frame> {
+    val group = term in setOf("Блок", "Линия", "Круг", "Колесо", "Пересечение", "Вертушка", "Мельница")
+    val count = if (group) 8 else 1
+    val base = (0 until count).map { i ->
+        val a = 2.0 * Math.PI * i / count
+        Person(i + 1, if (group) "Команда ${i + 1}" else "Фигурист",
+            (.5 + if (group) .22 * kotlin.math.cos(a) else 0.0).toFloat(),
+            (.5 + if (group) .22 * kotlin.math.sin(a) else 0.0).toFloat(),
+            listOf(0xFF42A5F5, 0xFFFFB74D, 0xFFAB86F5, 0xFF66CDAA)[i % 4])
+    }
+    return (0..3).map { phase ->
+        val positions = base.mapIndexed { i, p ->
+            val a = 2.0 * Math.PI * i / count + phase * .45
+            val x: Double
+            val y: Double
+            when (term) {
+                "Линия" -> { x = .15 + i * .10; y = .5 + .05 * kotlin.math.sin(a) }
+                "Блок" -> { x = .30 + (i % 4) * .13; y = .38 + (i / 4) * .24 }
+                "Круг" -> { x = .5 + .23 * kotlin.math.cos(a); y = .5 + .23 * kotlin.math.sin(a) }
+                "Колесо", "Вертушка", "Мельница" -> { x = .5 + (.07 + i * .018) * kotlin.math.cos(a); y = .5 + (.07 + i * .018) * kotlin.math.sin(a) }
+                "Пересечение" -> { x = .5 + (if (i % 2 == 0) -1 else 1) * (.28 - phase * .035); y = .16 + (i / 2) * .18 }
+                else -> { x = .5 + .18 * kotlin.math.cos(a); y = .5 + .18 * kotlin.math.sin(a) }
+            }
+            p.copy(x = x.toFloat().coerceIn(.08f, .92f), y = y.toFloat().coerceIn(.08f, .92f))
+        }
+        Frame("Фаза ${phase + 1}", positions, term, 1400)
     }
 }
 
