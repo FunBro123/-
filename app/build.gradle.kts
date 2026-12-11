@@ -16,32 +16,13 @@ android {
         versionName = "1.0.0"
     }
 
-    signingConfigs {
-        create("release") {
-            val keystorePath = System.getenv("RELEASE_KEYSTORE_PATH")
-            val keystorePassword = System.getenv("RELEASE_KEYSTORE_PASSWORD")
-            val keyAliasValue = System.getenv("RELEASE_KEY_ALIAS")
-            val keyPasswordValue = System.getenv("RELEASE_KEY_PASSWORD")
-
-            if (!keystorePath.isNullOrBlank()) {
-                storeFile = file(keystorePath)
-            }
-            if (!keystorePassword.isNullOrBlank()) {
-                storePassword = keystorePassword
-            }
-            if (!keyAliasValue.isNullOrBlank()) {
-                keyAlias = keyAliasValue
-            }
-            if (!keyPasswordValue.isNullOrBlank()) {
-                this.keyPassword = keyPasswordValue
-            }
-        }
-    }
-
     buildTypes {
         getByName("release") {
-            signingConfig = signingConfigs.getByName("release")
+            // Uses the persistent Android debug keystore cached by GitHub Actions.
+            // This produces an installable APK without user-managed signing secrets.
+            signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = false
+            isDebuggable = false
         }
     }
 
