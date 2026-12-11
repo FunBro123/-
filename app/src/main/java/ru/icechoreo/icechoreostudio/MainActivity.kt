@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
@@ -118,6 +119,21 @@ private fun App() {
         val target = frames[stepIndex + 1].people
         if (people.isEmpty() || target.isEmpty()) { message = "Добавь фигуристов"; return }
         val start = people.map { it.copy() }
+        var risk = false
+        val common = start.mapNotNull { a -> target.firstOrNull { it.id == a.id }?.let { a to it } }
+        for (i in common.indices) for (j in i + 1 until common.size) {
+            val a0 = common[i].first; val a1 = common[i].second
+            val b0 = common[j].first; val b1 = common[j].second
+            for (sample in 0..30) {
+                val t = sample / 30f
+                val ax = a0.x + (a1.x - a0.x) * t
+                val ay = a0.y + (a1.y - a0.y) * t
+                val bx = b0.x + (b1.x - b0.x) * t
+                val by = b0.y + (b1.y - b0.y) * t
+                if (hypot((ax - bx).toDouble(), (ay - by).toDouble()) < .10) risk = true
+            }
+        }
+        if (risk) message = "Внимание: возможное пересечение траекторий"
         playing = true
         scope.launch {
             for (n in 1..50) {
