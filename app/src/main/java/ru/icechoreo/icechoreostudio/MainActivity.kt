@@ -15,6 +15,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -360,7 +361,17 @@ private fun Rink(c: Palette, people: List<Person>, frames: List<Frame>, selected
             glView?.onResume()
             onDispose { glView?.onPause() }
         }
-        Box(modifier.clip(RoundedCornerShape(20.dp)).border(1.dp, c.accent.copy(alpha = .4f), RoundedCornerShape(20.dp))) {
+        Box(modifier.clip(RoundedCornerShape(20.dp)).border(1.dp, c.accent.copy(alpha = .4f), RoundedCornerShape(20.dp))
+            .pointerInput(glView) {
+                detectTransformGestures { _, pan, zoom, _ ->
+                    if (glView != null) {
+                        glView?.renderer?.adjustCamera(
+                            yawDelta = pan.x * .16f,
+                            zoomDelta = ((1f - zoom) * 7f).coerceIn(-2.5f, 2.5f)
+                        )
+                    }
+                }
+            }) {
             AndroidView(
                 modifier = Modifier.fillMaxSize().pointerInput(people, selected) {
                     var active = selected
