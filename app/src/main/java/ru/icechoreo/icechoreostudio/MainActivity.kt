@@ -41,7 +41,7 @@ import kotlin.math.hypot
 private enum class Tab(val title: String) { EDITOR("Площадка"), STEPS("Шаги"), WORDS("Словарь"), SETTINGS("Настройки") }
 private enum class Skin { DARK, LIGHT, NEON }
 private data class Person(val id: Int, val name: String, val x: Float, val y: Float, val color: Long, val direction: String = "Вперёд")
-private data class Frame(val title: String, val people: List<Person>)
+private data class Frame(val title: String, val people: List<Person>, val element: String = "Переход", val durationMs: Int = 2000, val note: String = "")
 private data class Term(val name: String, val category: String, val description: String)
 
 class MainActivity : ComponentActivity() {
@@ -82,7 +82,7 @@ private fun App() {
             val root = JSONObject().put("name", programName).put("discipline", discipline).put("type", programType)
             root.put("frames", JSONArray().apply {
                 frames.forEach { f ->
-                    put(JSONObject().put("title", f.title).put("people", JSONArray().apply {
+                    put(JSONObject().put("title", f.title).put("element", f.element).put("durationMs", f.durationMs).put("note", f.note).put("people", JSONArray().apply {
                         f.people.forEach { s ->
                             put(JSONObject().put("id", s.id).put("name", s.name).put("x", s.x).put("y", s.y)
                                 .put("color", s.color).put("direction", s.direction))
@@ -108,19 +108,20 @@ private fun App() {
                     val s = ps.getJSONObject(j)
                     list.add(Person(s.getInt("id"), s.getString("name"), s.getDouble("x").toFloat(), s.getDouble("y").toFloat(), s.getLong("color"), s.optString("direction", "Вперёд")))
                 }
-                loaded.add(Frame(f.optString("title", "Шаг " + (i + 1)), list))
+                loaded.add(Frame(f.optString("title", "Шаг " + (i + 1)), list, f.optString("element", "Переход"), f.optInt("durationMs", 2000).coerceIn(250, 30000), f.optString("note", "")))
             }
             if (loaded.isNotEmpty()) { frames = loaded; stepIndex = 0; people = loaded[0].people; selected = people.firstOrNull()?.id ?: -1; nextId = (people.maxOfOrNull { it.id } ?: 0) + 1 }
             message = "Программа загружена"
         } catch (_: Exception) { message = "Сохранённая программа не найдена" }
     }
-    fun addFrame() { syncFrame(); frames = frames + Frame("Шаг " + (frames.size + 1), people.map { it.copy() }); stepIndex = frames.lastIndex; message = "Шаг добавлен" }
+    fun addFrame() { syncFrame(); frames = frames + Frame("Шаг " + (frames.size + 1), people.map { it.copy() }, "Переход", 2000, ""); stepIndex = frames.lastIndex; message = "Шаг добавлен" }
     fun openFrame(i: Int) { if (i in frames.indices) { syncFrame(); stepIndex = i; people = frames[i].people.map { it.copy() }; selected = people.firstOrNull()?.id ?: -1 } }
     fun play() {
         if (playing) return
         syncFrame()
         if (stepIndex >= frames.lastIndex) { message = "Добавь следующий шаг для просмотра движения"; return }
-        val target = frames[stepIndex + 1].people
+        val targetFrame = frames[stepIndex + 1]
+        val target = targetFrame.people
         if (people.isEmpty() || target.isEmpty()) { message = "Добавь фигуристов"; return }
         val start = people.map { it.copy() }
         var risk = false
@@ -140,13 +141,14 @@ private fun App() {
         if (risk) message = "Внимание: возможное пересечение траекторий"
         playing = true
         scope.launch {
-            for (n in 1..50) {
-                progress = n / 50f
+            val animationFrames = (targetFrame.durationMs / 35).coerceIn(12, 240)
+            for (n in 1..animationFrames) {
+                progress = n / animationFrames.toFloat()
                 people = start.map { a ->
                     val b = target.firstOrNull { it.id == a.id } ?: a
                     a.copy(x = a.x + (b.x - a.x) * progress, y = a.y + (b.y - a.y) * progress)
                 } + target.filter { t -> start.none { it.id == t.id } }
-                delay(35)
+                delay((targetFrame.durationMs / animationFrames).toLong())
             }
             people = target.map { it.copy() }
             stepIndex++
@@ -189,7 +191,7 @@ private fun App() {
                         { addDialog = true }, { people = people.filterNot { it.id == selected }; selected = people.firstOrNull()?.id ?: -1; syncFrame() },
                         { play() }, { addFrame() }, { renameDialog = true },
                         { id, direction -> people = people.map { if (it.id == id) it.copy(direction = direction) else it }; syncFrame() })
-                    Tab.STEPS -> Steps(p, frames, stepIndex, { openFrame(it) }, { addFrame() })
+                    Tab.STEPS -> Steps(p, frames, stepIndex, { openFrame(it) }, { addFrame() }, { i, title, element, duration, note -> if (i in frames.indices) frames = frames.toMutableList().also { it[i] = it[i].copy(title = title, element = element, durationMs = duration.coerceIn(250, 30000), note = note) }; message = "Параметры шага обновлены" })
                     Tab.WORDS -> Glossary(p)
                     Tab.SETTINGS -> Settings(p, skin, discipline, programType, { skin = it }, { discipline = it }, { programType = it }, { save() }, { load() })
                 }
@@ -381,7 +383,12 @@ private fun MusicPanel(c: Palette) {
 }
 
 @Composable
-private fun Steps(c: Palette, frames: List<Frame>, current: Int, select: (Int) -> Unit, add: () -> Unit) {
+private fun Steps(c: Palette, frames: List<Frame>, current: Int, select: (Int) -> Unit, add: () -> Unit, update: (Int, String, String, Int, String) -> Unit) {
+    var editing by remember { mutableIntStateOf(-1) }
+    var editTitle by remember { mutableStateOf("") }
+    var editElement by remember { mutableStateOf("Переход") }
+    var editDuration by remember { mutableStateOf("2000") }
+    var editNote by remember { mutableStateOf("") }
     Column(Modifier.fillMaxSize().padding(top = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) { Text("Последовательность", color = c.text, fontSize = 21.sp, fontWeight = FontWeight.Bold); Text(frames.size.toString() + " положений", color = c.muted, fontSize = 12.sp) }
@@ -394,13 +401,27 @@ private fun Steps(c: Palette, frames: List<Frame>, current: Int, select: (Int) -
                     Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(38.dp).clip(CircleShape).background(c.accent.copy(alpha = .18f)), contentAlignment = Alignment.Center) { Text((i + 1).toString(), color = c.accent, fontWeight = FontWeight.Bold) }
                         Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) { Text(frames[i].title, color = c.text, fontWeight = FontWeight.SemiBold); Text(frames[i].people.size.toString() + " фигуристов", color = c.muted, fontSize = 12.sp) }
+                        Column(Modifier.weight(1f)) { Text(frames[i].title, color = c.text, fontWeight = FontWeight.SemiBold); Text(frames[i].people.size.toString() + " фигуристов • " + frames[i].element, color = c.muted, fontSize = 12.sp); Text((frames[i].durationMs / 1000f).toString() + " с • " + frames[i].note, color = c.muted, fontSize = 10.sp, maxLines = 1) }
+                        IconButton(onClick = { editing = i; editTitle = frames[i].title; editElement = frames[i].element; editDuration = frames[i].durationMs.toString(); editNote = frames[i].note }) { Icon(Icons.Default.Edit, "Изменить шаг", tint = c.accent) }
                         if (i == current) Icon(Icons.Default.CheckCircle, null, tint = c.accent)
                     }
                 }
             }
         }
     }
+    if (editing >= 0) AlertDialog(
+        onDismissRequest = { editing = -1 },
+        title = { Text("Параметры шага") },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(editTitle, { editTitle = it }, label = { Text("Название") }, singleLine = true)
+            OutlinedTextField(editElement, { editElement = it }, label = { Text("Элемент / движение") }, singleLine = true)
+            OutlinedTextField(editDuration, { editDuration = it.filter(Char::isDigit).take(5) }, label = { Text("Длительность, мс") }, singleLine = true)
+            OutlinedTextField(editNote, { editNote = it }, label = { Text("Заметка хореографа") })
+            Text("Длительность задаёт скорость анимации. Её можно выставить кратной музыкальной доле.", fontSize = 11.sp, color = c.muted)
+        } },
+        confirmButton = { TextButton(onClick = { update(editing, editTitle.ifBlank { "Шаг " + (editing + 1) }, editElement.ifBlank { "Переход" }, editDuration.toIntOrNull() ?: 2000, editNote); editing = -1 }) { Text("Сохранить") } },
+        dismissButton = { TextButton(onClick = { editing = -1 }) { Text("Отмена") } }
+    )
 }
 
 private val glossary = listOf(
