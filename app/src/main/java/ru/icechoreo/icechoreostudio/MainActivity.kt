@@ -944,24 +944,70 @@ private val glossary = listOf(
 
 @Composable
 private fun Glossary(c: Palette) {
-    var query by remember { mutableStateOf("") }; var category by remember { mutableStateOf("Все") }
+    var query by remember { mutableStateOf("") }
+    var category by remember { mutableStateOf("Все") }
+    var selectedTerm by remember { mutableStateOf<Term?>(null) }
+    val context = LocalContext.current
     val categories = listOf("Все") + glossary.map { it.category }.distinct()
     val result = glossary.filter { (category == "Все" || it.category == category) && (it.name.contains(query, true) || it.description.contains(query, true)) }
     Column(Modifier.fillMaxSize().padding(top = 12.dp)) {
         Text("Словарь фигурного катания", color = c.text, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+        Text("Нажми на термин, чтобы открыть подробное объяснение и видео.", color = c.muted, fontSize = 11.sp)
         Spacer(Modifier.height(8.dp))
         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text("Найти термин") }, leadingIcon = { Icon(Icons.Default.Search, null) }, singleLine = true)
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { categories.forEach { FilterChip(category == it, { category = it }, label = { Text(it, fontSize = 10.sp) }) } }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
             items(result) { term ->
-                Card(colors = CardDefaults.cardColors(containerColor = c.panel), modifier = Modifier.fillMaxWidth()) {
+                Card(colors = CardDefaults.cardColors(containerColor = c.panel), modifier = Modifier.fillMaxWidth().clickable { selectedTerm = term }) {
                     Column(Modifier.padding(14.dp)) {
                         Row { Text(term.name, color = c.text, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f)); Text(term.category, color = c.accent, fontSize = 10.sp) }
-                        Spacer(Modifier.height(5.dp)); Text(term.description, color = c.muted, fontSize = 13.sp)
+                        Spacer(Modifier.height(5.dp))
+                        Text(term.description, color = c.muted, fontSize = 13.sp)
+                        Text("Подробнее  →", color = c.accent, fontSize = 11.sp, modifier = Modifier.padding(top = 7.dp))
                     }
                 }
             }
         }
+    }
+    selectedTerm?.let { term ->
+        val explanation = when (term.name) {
+            "Дуга" -> "Дуга — базовый способ скольжения по непрерывной кривой. Фигурист едет на одной ноге, удерживая наружное или внутреннее ребро лезвия. Дуги выполняют вперёд и назад. Важны устойчивый корпус, мягкое колено и ровная траектория."
+            "Тройка" -> "Тройка — поворот на одной ноге, после которого меняются направление скольжения и ребро. След на льду напоминает цифру 3. Качество зависит от чистого входа, контролируемого поворота и устойчивого выхода."
+            "Моухок" -> "Моухок — переход с одной ноги на другую с сохранением общего направления движения. Фигурист меняет опорную ногу; существуют открытые и закрытые варианты."
+            "Чоктау" -> "Чоктау — переход с одной ноги на другую, при котором меняются ребро и направление скольжения. Важны точная постановка конька и сохранение баланса."
+            "Твиззлы" -> "Твиззлы — серия быстрых вращений на одной ноге с продвижением по льду. Фигурист сохраняет ось вращения и проходит несколько оборотов по траектории. Важны ритм и устойчивость."
+            "Спираль" -> "Спираль — скольжение на одной ноге при поднятой свободной ноге. Положение ноги и корпуса может различаться. Это позиция на скольжении, а не вращение."
+            "Шаговая дорожка" -> "Шаговая дорожка — последовательность шагов, поворотов и других движений, соединённых в непрерывную композицию. Она демонстрирует владение ребрами, разнообразие шагов и музыкальность."
+            "Хореографическая дорожка" -> "Хореографическая дорожка объединяет выразительные движения, позиции, жесты и скольжение в последовательность, которая подчёркивает музыкальность и идею программы."
+            "Выезд" -> "Выезд — движение после приземления прыжка. Фигурист сохраняет равновесие, контролирует ребро и продолжает скольжение без лишних шагов."
+            else -> "Перетяжка — смена внутреннего ребра на наружное или наоборот на той же ноге, без перестановки конька. Она помогает менять кривизну траектории; движение должно быть плавным."
+        }
+        val searchTerm = "фигурное катание ${term.name} обучение"
+        AlertDialog(
+            onDismissRequest = { selectedTerm = null },
+            title = { Text(term.name) },
+            text = {
+                Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState())) {
+                    Text(term.category.uppercase(), color = c.accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(8.dp))
+                    Text(explanation, color = c.text, fontSize = 14.sp)
+                    Spacer(Modifier.height(16.dp))
+                    Text("ВИДЕОУРОК", color = c.accent, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Spacer(Modifier.height(5.dp))
+                    Text("Открой поиск видео ВКонтакте по этому элементу и выбери урок от тренера или спортивной школы.", color = c.muted, fontSize = 12.sp)
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(onClick = {
+                        val url = "https://vk.com/video?q=" + android.net.Uri.encode(searchTerm)
+                        context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+                    }, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Default.PlayCircle, null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Найти видео во ВКонтакте")
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { selectedTerm = null }) { Text("Закрыть") } }
+        )
     }
 }
 
