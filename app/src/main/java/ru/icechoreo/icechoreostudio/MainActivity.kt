@@ -90,22 +90,30 @@ private fun App() {
     val chosen = people.firstOrNull { it.id == selected }
 
     fun syncFrame() { if (frames.isNotEmpty()) frames = frames.toMutableList().also { it[stepIndex] = it[stepIndex].copy(people = people) } }
-    fun save() {
+    fun save(silent: Boolean = false) {
         try {
-            val root = JSONObject().put("name", programName).put("discipline", discipline).put("type", programType).put("bpm", bpm)
+            val root = JSONObject()
+                .put("schemaVersion", 2)
+                .put("savedAt", System.currentTimeMillis())
+                .put("name", programName)
+                .put("discipline", discipline)
+                .put("type", programType)
+                .put("bpm", bpm)
+                .put("skin", skin.name)
+                .put("threeD", threeD)
             root.put("frames", JSONArray().apply {
                 frames.forEach { f ->
                     put(JSONObject().put("title", f.title).put("element", f.element).put("durationMs", f.durationMs).put("note", f.note).put("people", JSONArray().apply {
-                        f.people.forEach { s ->
-                            put(JSONObject().put("id", s.id).put("name", s.name).put("x", s.x).put("y", s.y)
-                                .put("color", s.color).put("direction", s.direction))
+                        f.people.forEach { person ->
+                            put(JSONObject().put("id", person.id).put("name", person.name).put("x", person.x).put("y", person.y)
+                                .put("color", person.color).put("direction", person.direction))
                         }
                     }))
                 }
             })
-            context.getSharedPreferences("choreo", Context.MODE_PRIVATE).edit().putString("data", root.toString()).apply()
-            message = "Программа сохранена"
-        } catch (_: Exception) { message = "Ошибка сохранения" }
+            val ok = context.getSharedPreferences("choreo", Context.MODE_PRIVATE).edit().putString("data", root.toString()).commit()
+            if (!silent) message = if (ok) "Программа сохранена" else "Не удалось сохранить программу"
+        } catch (_: Exception) { if (!silent) message = "Ошибка сохранения" }
     }
     fun load() {
         try {
@@ -114,6 +122,8 @@ private fun App() {
             discipline = root.optString("discipline", discipline)
             programType = root.optString("type", programType)
             bpm = root.optInt("bpm", bpm).coerceIn(30, 300)
+            skin = runCatching { Skin.valueOf(root.optString("skin", "DARK")) }.getOrDefault(Skin.DARK)
+            threeD = root.optBoolean("threeD", false)
             val loaded = mutableListOf<Frame>()
             val fs = root.getJSONArray("frames")
             for (i in 0 until fs.length()) {
@@ -127,6 +137,11 @@ private fun App() {
             if (loaded.isNotEmpty()) { frames = loaded; stepIndex = 0; people = loaded[0].people; selected = people.firstOrNull()?.id ?: -1; nextId = (people.maxOfOrNull { it.id } ?: 0) + 1 }
             message = "Программа загружена"
         } catch (_: Exception) { message = "Сохранённая программа не найдена" }
+    }
+    LaunchedEffect(Unit) { load() }
+    LaunchedEffect(programName, discipline, programType, bpm, skin, threeD, people, frames) {
+        delay(700)
+        save(silent = true)
     }
     fun addFrame() { syncFrame(); frames = frames + Frame("Шаг " + (frames.size + 1), people.map { it.copy() }, "Переход", 2000, ""); stepIndex = frames.lastIndex; message = "Шаг добавлен" }
     fun openFrame(i: Int) { if (i in frames.indices) { syncFrame(); stepIndex = i; people = frames[i].people.map { it.copy() }; selected = people.firstOrNull()?.id ?: -1 } }
@@ -228,8 +243,10 @@ private fun App() {
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) {
             try {
+                syncFrame()
+                save(silent = true)
                 val raw = context.getSharedPreferences("choreo", Context.MODE_PRIVATE).getString("data", null)
-                    ?: error("Сначала сохрани программу")
+                    ?: error("Не удалось подготовить проект к экспорту")
                 context.contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { it.write(raw) }
                     ?: error("Не удалось открыть файл")
                 message = "Проект экспортирован"
@@ -626,22 +643,26 @@ private class Rink3DRenderer : GLSurfaceView.Renderer {
             val ry = localX * kotlin.math.sin(angle) + localY * kotlin.math.cos(angle)
             return Pair(x + rx.toFloat(), y + ry.toFloat())
         }
-        val armLeft = point(-.29f, -.02f)
-        val armRight = point(.29f, .02f)
-        val legLeft = point(-.20f, -.16f)
-        val legRight = point(.20f, .16f)
-        val skateLeft = point(-.32f, -.22f)
-        val skateRight = point(.32f, .22f)
-        // Direction is represented by rotating the limb pose on the ice plane.
+        val gait = if (p.direction == "Вращение") 0f else kotlin.math.sin(System.nanoTime() / 1_000_000_000.0 * 5.2).toFloat() * .11f
+        val armLeft = point(-.29f, -.02f - gait * .45f)
+        val armRight = point(.29f, .02f + gait * .45f)
+        val legLeft = point(-.20f, -.16f + gait)
+        val legRight = point(.20f, .16f - gait)
+        val skateLeft = point(-.32f, -.22f + gait)
+        val skateRight = point(.32f, .22f - gait)
+        // Stylized 3D costume, head, torso, arms and skating legs.
         drawSphere(x, y, .11f, .34f, .10f, .025f, floatArrayOf(.12f,.18f,.22f,.28f))
-        drawSegment(x, y, .20f, x, y, .92f, .105f, col)
+        drawSegment(x, y, .20f, x, y, .78f, .14f, col)
+        drawSphere(x, y, .58f, .18f, .22f, .30f, col)
+        drawSphere(x, y, .84f, .13f, .15f, .13f, highlight)
         drawSphere(x, y, 1.13f, .19f, .19f, .19f, floatArrayOf(1f,.79f,.63f,1f))
-        drawSegment(x, y, .78f, armLeft.first, armLeft.second, .46f, .055f, highlight)
-        drawSegment(x, y, .78f, armRight.first, armRight.second, .46f, .055f, highlight)
-        drawSegment(x, y, .22f, legLeft.first, legLeft.second, .035f, .065f, highlight)
-        drawSegment(x, y, .22f, legRight.first, legRight.second, .035f, .065f, highlight)
-        drawSegment(legLeft.first, legLeft.second, .035f, skateLeft.first, skateLeft.second, .02f, .035f, floatArrayOf(.18f,.25f,.31f,1f))
-        drawSegment(legRight.first, legRight.second, .035f, skateRight.first, skateRight.second, .02f, .035f, floatArrayOf(.18f,.25f,.31f,1f))
+        drawSphere(x, y - .015f, 1.29f, .19f, .16f, .07f, floatArrayOf(.12f,.15f,.19f,1f))
+        drawSegment(x, y, .78f, armLeft.first, armLeft.second, .46f, .065f, highlight)
+        drawSegment(x, y, .78f, armRight.first, armRight.second, .46f, .065f, highlight)
+        drawSegment(x, y, .22f, legLeft.first, legLeft.second, .035f, .075f, highlight)
+        drawSegment(x, y, .22f, legRight.first, legRight.second, .035f, .075f, highlight)
+        drawSegment(legLeft.first, legLeft.second, .035f, skateLeft.first, skateLeft.second, .02f, .04f, floatArrayOf(.18f,.25f,.31f,1f))
+        drawSegment(legRight.first, legRight.second, .035f, skateRight.first, skateRight.second, .02f, .04f, floatArrayOf(.18f,.25f,.31f,1f))
     }
 
     private fun drawSphere(x: Float, y: Float, z: Float, sx: Float, sy: Float, sz: Float, color: FloatArray) {
