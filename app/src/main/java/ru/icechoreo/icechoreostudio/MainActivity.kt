@@ -290,7 +290,7 @@ private fun App() {
                 }
             }
         ) { padding ->
-            Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 15.dp)) {
+            Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 15.dp).imePadding()) {
                 if (message.isNotBlank()) Row(Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(10.dp)).background(p.panel).clickable { message = "" }.padding(9.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.Info, null, tint = p.accent, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(8.dp)); Text(message, color = p.text, fontSize = 12.sp)
                 }
@@ -960,7 +960,7 @@ private fun Glossary(c: Palette) {
 
 @Composable
 private fun Settings(c: Palette, skin: Skin, discipline: String, type: String, setSkin: (Skin) -> Unit, setDiscipline: (String) -> Unit, setType: (String) -> Unit, save: () -> Unit, load: () -> Unit, export: () -> Unit, import: () -> Unit) {
-    Column(Modifier.fillMaxSize().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxSize().padding(top = 12.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Настройки программы", color = c.text, fontSize = 21.sp, fontWeight = FontWeight.Bold)
         SettingCard(c, "Оформление") {
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -990,7 +990,7 @@ private fun Settings(c: Palette, skin: Skin, discipline: String, type: String, s
                 Text("Экспорт создаёт файл проекта, который можно перенести на другое устройство или сохранить отдельно.", color = c.muted, fontSize = 10.sp)
             }
         }
-        Text("Версия 1.0.0 • Проверка траекторий и 3D-визуализация будут расширяться в следующих версиях. Текущая схема предназначена для предварительного планирования.", color = c.muted, fontSize = 11.sp)
+        Text("3D-сцена и проверка траекторий предназначены для предварительного планирования. Перед использованием программы на льду проверьте построения и безопасность с тренером.", color = c.muted, fontSize = 11.sp)
     }
 }
 
