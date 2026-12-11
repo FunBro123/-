@@ -410,11 +410,9 @@ private class AudioController(private val context: Context) {
     var audioName by mutableStateOf("Музыка не выбрана")
         private set
     var isPlaying by mutableStateOf(false)
-        private set
     var duration by mutableIntStateOf(0)
         private set
     var position by mutableIntStateOf(0)
-        private set
 
     fun load(uri: Uri) {
         try {
