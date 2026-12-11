@@ -2,8 +2,12 @@ package ru.icechoreo.icechoreostudio
 
 import android.os.Bundle
 import android.content.Context
+import android.media.MediaPlayer
+import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
@@ -179,7 +183,7 @@ private fun App() {
                     Icon(Icons.Default.Info, null, tint = p.accent, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(8.dp)); Text(message, color = p.text, fontSize = 12.sp)
                 }
                 when (tab) {
-                    Tab.EDITOR -> Editor(p, people, selected, threeD, playing, stepIndex, frames.size, chosen,
+                    Tab.EDITOR -> Editor(p, people, frames, selected, threeD, playing, stepIndex, frames.size, chosen,
                         { threeD = !threeD }, { selected = it },
                         { id, x, y -> people = people.map { s -> if (s.id == id) s.copy(x = x.coerceIn(.04f, .96f), y = y.coerceIn(.04f, .96f)) else s }; syncFrame() },
                         { addDialog = true }, { people = people.filterNot { it.id == selected }; selected = people.firstOrNull()?.id ?: -1; syncFrame() },
@@ -215,7 +219,7 @@ private data class Palette(val bg: Color, val panel: Color, val text: Color, val
 
 @Composable
 private fun Editor(
-    c: Palette, people: List<Person>, selected: Int, threeD: Boolean, playing: Boolean, step: Int, count: Int, chosen: Person?,
+    c: Palette, people: List<Person>, frames: List<Frame>, selected: Int, threeD: Boolean, playing: Boolean, step: Int, count: Int, chosen: Person?,
     toggle3d: () -> Unit, select: (Int) -> Unit, move: (Int, Float, Float) -> Unit,
     add: () -> Unit, remove: () -> Unit, play: () -> Unit, addStep: () -> Unit, rename: () -> Unit,
     direction: (Int, String) -> Unit
@@ -226,7 +230,7 @@ private fun Editor(
             FilterChip(threeD, toggle3d, label = { Text(if (threeD) "3D" else "2D") }, leadingIcon = { Icon(Icons.Default.ViewInAr, null) })
             IconButton(onClick = rename) { Icon(Icons.Default.Edit, "Переименовать", tint = c.text) }
         }
-        Rink(c, people, selected, threeD, select, move, Modifier.fillMaxWidth().weight(1f))
+        Rink(c, people, frames, selected, threeD, select, move, Modifier.fillMaxWidth().weight(1f))
         Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             FilledTonalButton(onClick = add, modifier = Modifier.weight(1f)) { Icon(Icons.Default.PersonAdd, null); Text("Фигурист") }
             FilledTonalButton(onClick = remove, enabled = chosen != null, modifier = Modifier.weight(1f)) { Icon(Icons.Default.PersonRemove, null); Text("Удалить") }
@@ -244,6 +248,7 @@ private fun Editor(
                 }
             }
         }
+        MusicPanel(c)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Шаг " + (step + 1) + " / " + count, color = c.muted, modifier = Modifier.weight(1f))
             OutlinedButton(onClick = addStep) { Icon(Icons.Default.Add, null); Text("Шаг") }
@@ -254,7 +259,7 @@ private fun Editor(
 }
 
 @Composable
-private fun Rink(c: Palette, people: List<Person>, selected: Int, threeD: Boolean, select: (Int) -> Unit, move: (Int, Float, Float) -> Unit, modifier: Modifier) {
+private fun Rink(c: Palette, people: List<Person>, frames: List<Frame>, selected: Int, threeD: Boolean, select: (Int) -> Unit, move: (Int, Float, Float) -> Unit, modifier: Modifier) {
     Canvas(modifier.clip(RoundedCornerShape(20.dp)).background(c.ice).border(1.dp, c.accent.copy(alpha = .4f), RoundedCornerShape(20.dp))
         .pointerInput(people, selected) {
             var active = selected
@@ -278,19 +283,99 @@ private fun Rink(c: Palette, people: List<Person>, selected: Int, threeD: Boolea
             drawLine(line, Offset(w * .08f, h * .18f), Offset(w * .92f, h * .08f), 2f)
             drawLine(line, Offset(w * .08f, h * .82f), Offset(w * .92f, h * .92f), 2f)
         }
+        val ids = frames.flatMap { it.people }.map { it.id }.distinct()
+        ids.forEach { id ->
+            val route = frames.mapNotNull { frame -> frame.people.firstOrNull { it.id == id } }
+            for (i in 0 until route.lastIndex) {
+                val a = route[i]; val b = route[i + 1]
+                val ax = if (threeD) w * (.12f + a.x * .76f) else w * a.x
+                val ay = if (threeD) h * (.10f + a.y * .80f) else h * a.y
+                val bx = if (threeD) w * (.12f + b.x * .76f) else w * b.x
+                val by = if (threeD) h * (.10f + b.y * .80f) else h * b.y
+                drawLine(Color(a.color).copy(alpha = .38f), Offset(ax, ay), Offset(bx, by), 4f, cap = StrokeCap.Round)
+            }
+        }
         people.forEach { s ->
             val x = if (threeD) w * (.12f + s.x * .76f) else w * s.x
             val y = if (threeD) h * (.10f + s.y * .80f) else h * s.y
-            drawCircle(Color(s.color).copy(alpha = .18f), if (s.id == selected) 31f else 25f, Offset(x, y))
-            drawCircle(Color(s.color), if (s.id == selected) 23f else 19f, Offset(x, y))
-            drawCircle(Color.White, 23f, Offset(x, y), style = Stroke(if (s.id == selected) 3f else 1.5f))
-            drawCircle(Color.White, 5f, Offset(x, y - 7f))
-            drawLine(Color.White, Offset(x, y - 1f), Offset(x, y + 9f), 2.5f, cap = StrokeCap.Round)
-            drawLine(Color.White, Offset(x - 6f, y + 3f), Offset(x + 6f, y + 3f), 2f, cap = StrokeCap.Round)
-            drawLine(Color.White, Offset(x, y + 9f), Offset(x - 5f, y + 15f), 2f, cap = StrokeCap.Round)
-            drawLine(Color.White, Offset(x, y + 9f), Offset(x + 5f, y + 15f), 2f, cap = StrokeCap.Round)
+            val scale = if (threeD) (.72f + s.y * .42f) else 1f
+            val radius = (if (s.id == selected) 23f else 19f) * scale
+            drawOval(Color(0x55000000), Offset(x - 20f * scale, y + 16f * scale), androidx.compose.ui.geometry.Size(40f * scale, 12f * scale))
+            drawCircle(Color(s.color).copy(alpha = .22f), radius * 1.45f, Offset(x, y))
+            drawCircle(Color(s.color), radius, Offset(x, y))
+            drawCircle(Color.White.copy(alpha = .9f), radius, Offset(x, y), style = Stroke(if (s.id == selected) 3f else 1.5f))
+            drawCircle(Color(0xFFFFE0BD), 5.5f * scale, Offset(x, y - 9f * scale))
+            drawLine(Color.White, Offset(x, y - 3f * scale), Offset(x, y + 10f * scale), 3f * scale, cap = StrokeCap.Round)
+            drawLine(Color.White, Offset(x - 10f * scale, y + 1f * scale), Offset(x + 10f * scale, y - 4f * scale), 2.5f * scale, cap = StrokeCap.Round)
+            drawLine(Color.White, Offset(x, y + 9f * scale), Offset(x - 8f * scale, y + 19f * scale), 2.5f * scale, cap = StrokeCap.Round)
+            drawLine(Color.White, Offset(x, y + 9f * scale), Offset(x + 8f * scale, y + 19f * scale), 2.5f * scale, cap = StrokeCap.Round)
             drawContext.canvas.nativeCanvas.drawText(s.name.take(14), x, y + 38f,
                 android.graphics.Paint().apply { color = android.graphics.Color.DKGRAY; textSize = 25f; textAlign = android.graphics.Paint.Align.CENTER; isFakeBoldText = true })
+        }
+    }
+}
+
+
+@Composable
+private fun MusicPanel(c: Palette) {
+    val context = LocalContext.current
+    var audioName by remember { mutableStateOf("Музыка не выбрана") }
+    var bpmText by remember { mutableStateOf("120") }
+    var player by remember { mutableStateOf<MediaPlayer?>(null) }
+    var isPlaying by remember { mutableStateOf(false) }
+    var duration by remember { mutableIntStateOf(0) }
+    var position by remember { mutableIntStateOf(0) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            try { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
+            player?.release()
+            player = null
+            audioName = uri.lastPathSegment?.substringAfterLast('/')?.take(28) ?: "Аудиофайл выбран"
+            val created = MediaPlayer.create(context, uri)
+            if (created != null) {
+                player = created
+                duration = created.duration
+                position = 0
+                isPlaying = false
+            } else audioName = "Не удалось открыть аудио"
+        }
+    }
+    DisposableEffect(Unit) { onDispose { player?.release(); player = null } }
+    LaunchedEffect(player, isPlaying) {
+        while (isPlaying && player != null) {
+            val current = player ?: break
+            position = try { current.currentPosition } catch (_: Exception) { 0 }
+            if (!current.isPlaying) { isPlaying = false; break }
+            delay(250)
+        }
+    }
+    Card(colors = CardDefaults.cardColors(containerColor = c.panel), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.MusicNote, null, tint = c.accent)
+                Spacer(Modifier.width(6.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Музыкальная синхронизация", color = c.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text(audioName, color = c.muted, fontSize = 10.sp, maxLines = 1)
+                }
+                OutlinedButton(onClick = { picker.launch(arrayOf("audio/*")) }, contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp)) { Text("Выбрать", fontSize = 10.sp) }
+                IconButton(enabled = player != null, onClick = {
+                    val p = player ?: return@IconButton
+                    if (isPlaying) { p.pause(); isPlaying = false }
+                    else { if (position >= duration && duration > 0) p.seekTo(0); p.start(); isPlaying = true }
+                }) { Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, if (isPlaying) "Пауза" else "Играть", tint = c.accent) }
+            }
+            if (duration > 0) {
+                Slider(value = position.toFloat().coerceIn(0f, duration.toFloat()), onValueChange = { position = it.toInt() }, onValueChangeFinished = { player?.seekTo(position) }, valueRange = 0f..duration.toFloat())
+                Text("%02d:%02d / %02d:%02d".format(position / 60000, (position / 1000) % 60, duration / 60000, (duration / 1000) % 60), color = c.muted, fontSize = 9.sp)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Темп (BPM)", color = c.muted, fontSize = 10.sp)
+                Spacer(Modifier.width(8.dp))
+                OutlinedTextField(value = bpmText, onValueChange = { bpmText = it.filter(Char::isDigit).take(3) }, modifier = Modifier.width(78.dp), singleLine = true, textStyle = androidx.compose.ui.text.TextStyle(fontSize = 12.sp))
+                val bpm = bpmText.toIntOrNull()?.coerceIn(30, 300) ?: 120
+                Text(" • Доля: " + "%.2f".format(60f / bpm) + " с", color = c.muted, fontSize = 10.sp)
+            }
         }
     }
 }
