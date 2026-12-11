@@ -80,7 +80,7 @@ private fun App() {
     fun syncFrame() { if (frames.isNotEmpty()) frames = frames.toMutableList().also { it[stepIndex] = it[stepIndex].copy(people = people) } }
     fun save() {
         try {
-            val root = JSONObject().put("name", programName).put("discipline", discipline).put("type", programType)
+            val root = JSONObject().put("name", programName).put("discipline", discipline).put("type", programType).put("bpm", bpm)
             root.put("frames", JSONArray().apply {
                 frames.forEach { f ->
                     put(JSONObject().put("title", f.title).put("element", f.element).put("durationMs", f.durationMs).put("note", f.note).put("people", JSONArray().apply {
@@ -101,6 +101,7 @@ private fun App() {
             programName = root.optString("name", "Моя программа")
             discipline = root.optString("discipline", discipline)
             programType = root.optString("type", programType)
+            bpm = root.optInt("bpm", bpm).coerceIn(30, 300)
             val loaded = mutableListOf<Frame>()
             val fs = root.getJSONArray("frames")
             for (i in 0 until fs.length()) {
@@ -117,6 +118,36 @@ private fun App() {
     }
     fun addFrame() { syncFrame(); frames = frames + Frame("Шаг " + (frames.size + 1), people.map { it.copy() }, "Переход", 2000, ""); stepIndex = frames.lastIndex; message = "Шаг добавлен" }
     fun openFrame(i: Int) { if (i in frames.indices) { syncFrame(); stepIndex = i; people = frames[i].people.map { it.copy() }; selected = people.firstOrNull()?.id ?: -1 } }
+    fun moveFrame(from: Int, to: Int) {
+        if (from !in frames.indices || to !in frames.indices || from == to) return
+        syncFrame()
+        val reordered = frames.toMutableList()
+        val item = reordered.removeAt(from)
+        reordered.add(to, item)
+        frames = reordered
+        stepIndex = when (stepIndex) {
+            from -> to
+            in minOf(from, to)..maxOf(from, to) -> if (from < to) stepIndex - 1 else stepIndex + 1
+            else -> stepIndex
+        }
+        people = frames[stepIndex].people.map { it.copy() }
+        selected = people.firstOrNull()?.id ?: -1
+        message = "Порядок шагов изменён"
+    }
+    fun deleteFrame(index: Int) {
+        if (index !in frames.indices) return
+        if (frames.size <= 1) { message = "В программе должен остаться хотя бы один шаг"; return }
+        syncFrame()
+        frames = frames.toMutableList().also { it.removeAt(index) }
+        stepIndex = when {
+            index < stepIndex -> stepIndex - 1
+            index == stepIndex -> minOf(index, frames.lastIndex)
+            else -> stepIndex
+        }
+        people = frames[stepIndex].people.map { it.copy() }
+        selected = people.firstOrNull()?.id ?: -1
+        message = "Шаг удалён"
+    }
     fun play() {
         if (playing) return
         syncFrame()
@@ -217,7 +248,7 @@ private fun App() {
                         { addDialog = true }, { people = people.filterNot { it.id == selected }; selected = people.firstOrNull()?.id ?: -1; syncFrame() },
                         { play() }, { addFrame() }, { renameDialog = true },
                         { id, direction -> people = people.map { if (it.id == id) it.copy(direction = direction) else it }; syncFrame() })
-                    Tab.STEPS -> Steps(p, frames, stepIndex, bpm, { openFrame(it) }, { addFrame() }, { i, title, element, duration, note -> if (i in frames.indices) frames = frames.toMutableList().also { it[i] = it[i].copy(title = title, element = element, durationMs = duration.coerceIn(250, 30000), note = note) }; message = "Параметры шага обновлены" })
+                    Tab.STEPS -> Steps(p, frames, stepIndex, bpm, { openFrame(it) }, { addFrame() }, { i, title, element, duration, note -> if (i in frames.indices) frames = frames.toMutableList().also { it[i] = it[i].copy(title = title, element = element, durationMs = duration.coerceIn(250, 30000), note = note) }; message = "Параметры шага обновлены" }, { from, to -> moveFrame(from, to) }, { deleteFrame(it) })
                     Tab.WORDS -> Glossary(p)
                     Tab.SETTINGS -> Settings(p, skin, discipline, programType, { skin = it }, { discipline = it }, { programType = it }, { save() }, { load() }, { exportProject() }, { importProject() })
                 }
@@ -407,7 +438,7 @@ private fun MusicPanel(c: Palette, bpm: Int, setBpm: (Int) -> Unit) {
 }
 
 @Composable
-private fun Steps(c: Palette, frames: List<Frame>, current: Int, bpm: Int, select: (Int) -> Unit, add: () -> Unit, update: (Int, String, String, Int, String) -> Unit) {
+private fun Steps(c: Palette, frames: List<Frame>, current: Int, bpm: Int, select: (Int) -> Unit, add: () -> Unit, update: (Int, String, String, Int, String) -> Unit, reorder: (Int, Int) -> Unit, delete: (Int) -> Unit) {
     var editing by remember { mutableIntStateOf(-1) }
     var editTitle by remember { mutableStateOf("") }
     var editElement by remember { mutableStateOf("Переход") }
@@ -426,7 +457,14 @@ private fun Steps(c: Palette, frames: List<Frame>, current: Int, bpm: Int, selec
                         Box(Modifier.size(38.dp).clip(CircleShape).background(c.accent.copy(alpha = .18f)), contentAlignment = Alignment.Center) { Text((i + 1).toString(), color = c.accent, fontWeight = FontWeight.Bold) }
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) { Text(frames[i].title, color = c.text, fontWeight = FontWeight.SemiBold); Text(frames[i].people.size.toString() + " фигуристов • " + frames[i].element, color = c.muted, fontSize = 12.sp); Text("%.2f с • %.1f доли • ".format(frames[i].durationMs / 1000f, frames[i].durationMs * bpm / 60000f) + frames[i].note, color = c.muted, fontSize = 10.sp, maxLines = 1) }
-                        IconButton(onClick = { editing = i; editTitle = frames[i].title; editElement = frames[i].element; editDuration = frames[i].durationMs.toString(); editNote = frames[i].note }) { Icon(Icons.Default.Edit, "Изменить шаг", tint = c.accent) }
+                        Column {
+                            IconButton(enabled = i > 0, onClick = { reorder(i, i - 1) }, modifier = Modifier.size(34.dp)) { Icon(Icons.Default.KeyboardArrowUp, "Переместить выше", tint = c.accent) }
+                            IconButton(enabled = i < frames.lastIndex, onClick = { reorder(i, i + 1) }, modifier = Modifier.size(34.dp)) { Icon(Icons.Default.KeyboardArrowDown, "Переместить ниже", tint = c.accent) }
+                        }
+                        Column {
+                            IconButton(onClick = { editing = i; editTitle = frames[i].title; editElement = frames[i].element; editDuration = frames[i].durationMs.toString(); editNote = frames[i].note }, modifier = Modifier.size(34.dp)) { Icon(Icons.Default.Edit, "Изменить шаг", tint = c.accent) }
+                            IconButton(enabled = frames.size > 1, onClick = { delete(i) }, modifier = Modifier.size(34.dp)) { Icon(Icons.Default.DeleteOutline, "Удалить шаг", tint = MaterialTheme.colorScheme.error) }
+                        }
                         if (i == current) Icon(Icons.Default.CheckCircle, null, tint = c.accent)
                     }
                 }
