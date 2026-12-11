@@ -26,6 +26,11 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: |
+            platform-tools
+            platforms;android-35
+            build-tools;35.0.0
 
       - name: Install Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -33,7 +38,6 @@ jobs:
           gradle-version: "8.9"
 
       # Keep the same Android signing key between workflow runs.
-      # The key is generated automatically by Android Gradle Plugin on first build.
       - name: Restore persistent Android signing key
         uses: actions/cache@v4
         with:
