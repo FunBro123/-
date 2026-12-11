@@ -342,7 +342,7 @@ private fun Editor(
             FilterChip(threeD, toggle3d, label = { Text(if (threeD) "3D" else "2D") }, leadingIcon = { Icon(Icons.Default.ViewInAr, null) })
             IconButton(onClick = rename) { Icon(Icons.Default.Edit, "Переименовать", tint = c.text) }
         }
-        Rink(c, people, frames, selected, threeD, select, move, Modifier.fillMaxWidth().height(440.dp))
+        Rink(c, people, frames, selected, threeD, select, move, Modifier.fillMaxWidth().height(600.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             FilledTonalButton(onClick = add, modifier = Modifier.weight(1f)) { Icon(Icons.Default.PersonAdd, null); Text("Фигурист") }
             FilledTonalButton(onClick = remove, enabled = chosen != null, modifier = Modifier.weight(1f)) { Icon(Icons.Default.PersonRemove, null); Text("Удалить") }
