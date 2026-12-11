@@ -991,7 +991,7 @@ private fun Glossary(c: Palette) {
         Spacer(Modifier.height(8.dp))
         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text("Найти термин") }, leadingIcon = { Icon(Icons.Default.Search, null) }, singleLine = true)
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { categories.forEach { FilterChip(category == it, { category = it }, label = { Text(it, fontSize = 10.sp) }) } }
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(top = 4.dp, bottom = 12.dp)) {
             items(result) { term ->
                 Card(colors = CardDefaults.cardColors(containerColor = c.panel), modifier = Modifier.fillMaxWidth().clickable { selectedTerm = term }) {
                     Column(Modifier.padding(14.dp)) {
