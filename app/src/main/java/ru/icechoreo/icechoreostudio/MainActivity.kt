@@ -360,9 +360,9 @@ private fun Rink(c: Palette, people: List<Person>, frames: List<Frame>, selected
             glView?.onResume()
             onDispose { glView?.onPause() }
         }
-        AndroidView(
-            modifier = modifier.clip(RoundedCornerShape(20.dp)).border(1.dp, c.accent.copy(alpha = .4f), RoundedCornerShape(20.dp))
-                .pointerInput(people, selected) {
+        Box(modifier.clip(RoundedCornerShape(20.dp)).border(1.dp, c.accent.copy(alpha = .4f), RoundedCornerShape(20.dp))) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize().pointerInput(people, selected) {
                     var active = selected
                     detectDragGestures(onDragStart = { point ->
                         val nx = (point.x / size.width).coerceIn(0f, 1f)
@@ -374,9 +374,28 @@ private fun Rink(c: Palette, people: List<Person>, frames: List<Frame>, selected
                         if (active > 0) move(active, change.position.x / size.width, change.position.y / size.height)
                     })
                 },
-            factory = { ctx -> OpenGlRinkView(ctx).also { glView = it } },
-            update = { it.renderer.setScene(people, frames, selected) }
-        )
+                factory = { ctx -> OpenGlRinkView(ctx).also { glView = it } },
+                update = { it.renderer.setScene(people, frames, selected) }
+            )
+            Row(
+                Modifier.align(Alignment.BottomEnd).padding(9.dp)
+                    .clip(RoundedCornerShape(14.dp)).background(Color(0xCC101820)).padding(horizontal = 4.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = { glView?.renderer?.adjustCamera(yawDelta = -12f) }, modifier = Modifier.size(38.dp)) {
+                    Icon(Icons.Default.RotateLeft, "Повернуть влево", tint = Color.White)
+                }
+                IconButton(onClick = { glView?.renderer?.adjustCamera(yawDelta = 12f) }, modifier = Modifier.size(38.dp)) {
+                    Icon(Icons.Default.RotateRight, "Повернуть вправо", tint = Color.White)
+                }
+                IconButton(onClick = { glView?.renderer?.adjustCamera(zoomDelta = -1.5f) }, modifier = Modifier.size(38.dp)) {
+                    Icon(Icons.Default.ZoomIn, "Приблизить", tint = Color.White)
+                }
+                IconButton(onClick = { glView?.renderer?.adjustCamera(zoomDelta = 1.5f) }, modifier = Modifier.size(38.dp)) {
+                    Icon(Icons.Default.ZoomOut, "Отдалить", tint = Color.White)
+                }
+            }
+        }
     } else {
         Canvas(modifier.clip(RoundedCornerShape(20.dp)).background(c.ice).border(1.dp, c.accent.copy(alpha = .4f), RoundedCornerShape(20.dp))
             .pointerInput(people, selected) {
@@ -449,6 +468,12 @@ private class Rink3DRenderer : GLSurfaceView.Renderer {
     private val mvp = FloatArray(16)
     private val temp = FloatArray(16)
     private val sphere = makeSphere()
+    @Volatile private var cameraYaw = 0f
+    @Volatile private var cameraDistance = 17f
+    fun adjustCamera(yawDelta: Float = 0f, zoomDelta: Float = 0f) {
+        cameraYaw = (cameraYaw + yawDelta).coerceIn(-65f, 65f)
+        cameraDistance = (cameraDistance + zoomDelta).coerceIn(11f, 25f)
+    }
     private val vertexShader = """
         uniform mat4 uMvp;
         attribute vec3 aPosition;
@@ -483,11 +508,21 @@ private class Rink3DRenderer : GLSurfaceView.Renderer {
     override fun onSurfaceChanged(gl: javax.microedition.khronos.opengles.GL10?, width: Int, height: Int) {
         GLES20.glViewport(0, 0, width, height)
         Matrix.perspectiveM(projection, 0, 43f, width.toFloat() / height.coerceAtLeast(1), 0.1f, 80f)
-        Matrix.setLookAtM(view, 0, 0f, -11.5f, 12.5f, 0f, 0f, 0f, 0f, 0f, 1f)
+        updateCameraMatrix()
+    }
+
+    private fun updateCameraMatrix() {
+        val angle = Math.toRadians(cameraYaw.toDouble())
+        val distance = cameraDistance
+        val eyeX = kotlin.math.sin(angle).toFloat() * distance
+        val eyeY = -kotlin.math.cos(angle).toFloat() * distance
+        val eyeZ = distance * .72f
+        Matrix.setLookAtM(view, 0, eyeX, eyeY, eyeZ, 0f, 0f, 0f, 0f, 0f, 1f)
         Matrix.multiplyMM(vp, 0, projection, 0, view, 0)
     }
 
     override fun onDrawFrame(gl: javax.microedition.khronos.opengles.GL10?) {
+        updateCameraMatrix()
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
         GLES20.glUseProgram(program)
         drawPlane()
