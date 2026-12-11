@@ -1038,9 +1038,6 @@ private fun Glossary(c: Palette) {
             confirmButton = { TextButton(onClick = { selectedTerm = null }) { Text("Закрыть") } }
         )
     }
-}
-
-
     demoTerm?.let { term -> TechniqueDemoDialog(c, term, { demoTerm = null }) }
 }
 
