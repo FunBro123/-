@@ -16,11 +16,35 @@ android {
         versionName = "1.0.0"
     }
 
+    val releaseStorePath = System.getenv("ANDROID_KEYSTORE_PATH")
+    val releaseStorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+    val releaseKeyAlias = System.getenv("ANDROID_KEY_ALIAS")
+    val releaseKeyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+
+    signingConfigs {
+        if (!releaseStorePath.isNullOrBlank() &&
+            !releaseStorePassword.isNullOrBlank() &&
+            !releaseKeyAlias.isNullOrBlank() &&
+            !releaseKeyPassword.isNullOrBlank()
+        ) {
+            create("production") {
+                storeFile = file(releaseStorePath)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         getByName("release") {
-            // Uses the persistent Android debug keystore cached by GitHub Actions.
-            // This produces an installable APK without user-managed signing secrets.
-            signingConfig = signingConfigs.getByName("debug")
+            // Production signing is enabled after the owner adds the four GitHub Actions secrets.
+            // Until then CI uses the persistent debug key so test APKs remain installable.
+            signingConfig = if (!releaseStorePath.isNullOrBlank() &&
+                !releaseStorePassword.isNullOrBlank() &&
+                !releaseKeyAlias.isNullOrBlank() &&
+                !releaseKeyPassword.isNullOrBlank()
+            ) signingConfigs.getByName("production") else signingConfigs.getByName("debug")
             isMinifyEnabled = false
             isDebuggable = false
         }
