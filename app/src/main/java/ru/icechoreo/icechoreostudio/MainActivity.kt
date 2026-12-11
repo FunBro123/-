@@ -14,7 +14,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -336,13 +336,13 @@ private fun Editor(
     add: () -> Unit, remove: () -> Unit, play: () -> Unit, stop: () -> Unit, addStep: () -> Unit, rename: () -> Unit,
     direction: (Int, String) -> Unit
 ) {
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(9.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) { Text("Ледовая площадка", color = c.text, fontSize = 20.sp, fontWeight = FontWeight.Bold); Text("Перетаскивай фигуристов пальцем", color = c.muted, fontSize = 11.sp) }
+            Column(Modifier.weight(1f)) { Text("Ледовая площадка", color = c.text, fontSize = 20.sp, fontWeight = FontWeight.Bold); Text("Удерживай фигуриста, затем перетаскивай", color = c.muted, fontSize = 11.sp) }
             FilterChip(threeD, toggle3d, label = { Text(if (threeD) "3D" else "2D") }, leadingIcon = { Icon(Icons.Default.ViewInAr, null) })
             IconButton(onClick = rename) { Icon(Icons.Default.Edit, "Переименовать", tint = c.text) }
         }
-        Rink(c, people, frames, selected, threeD, select, move, Modifier.fillMaxWidth().weight(1f))
+        Rink(c, people, frames, selected, threeD, select, move, Modifier.fillMaxWidth().height(440.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             FilledTonalButton(onClick = add, modifier = Modifier.weight(1f)) { Icon(Icons.Default.PersonAdd, null); Text("Фигурист") }
             FilledTonalButton(onClick = remove, enabled = chosen != null, modifier = Modifier.weight(1f)) { Icon(Icons.Default.PersonRemove, null); Text("Удалить") }
@@ -417,10 +417,11 @@ private fun Rink(c: Palette, people: List<Person>, frames: List<Frame>, selected
             AndroidView(
                 modifier = Modifier.fillMaxSize().pointerInput(people, selected) {
                     var active = selected
-                    detectDragGestures(onDragStart = { point ->
+                    detectDragGesturesAfterLongPress(onDragStart = { point ->
                         val nx = (point.x / size.width).coerceIn(0f, 1f)
                         val ny = (point.y / size.height).coerceIn(0f, 1f)
-                        active = people.minByOrNull { hypot((it.x - nx).toDouble(), (it.y - ny).toDouble()) }?.id ?: -1
+                        val nearest = people.minByOrNull { hypot((it.x - nx).toDouble(), (it.y - ny).toDouble()) }
+                        active = if (nearest != null && hypot((nearest.x - nx).toDouble(), (nearest.y - ny).toDouble()) <= .14) nearest.id else -1
                         if (active > 0) select(active)
                     }, onDrag = { change, _ ->
                         change.consume()
@@ -456,8 +457,10 @@ private fun Rink(c: Palette, people: List<Person>, frames: List<Frame>, selected
         Canvas(modifier.clip(RoundedCornerShape(20.dp)).background(c.ice).border(1.dp, c.accent.copy(alpha = .4f), RoundedCornerShape(20.dp))
             .pointerInput(people, selected) {
                 var active = selected
-                detectDragGestures(onDragStart = { point ->
-                    active = people.minByOrNull { hypot((it.x * size.width - point.x).toDouble(), (it.y * size.height - point.y).toDouble()) }?.id ?: -1
+                detectDragGesturesAfterLongPress(onDragStart = { point ->
+                    val nearest = people.minByOrNull { hypot((it.x * size.width - point.x).toDouble(), (it.y * size.height - point.y).toDouble()) }
+                    val hitRadius = 72.dp.toPx()
+                    active = if (nearest != null && hypot((nearest.x * size.width - point.x).toDouble(), (nearest.y * size.height - point.y).toDouble()) <= hitRadius) nearest.id else -1
                     if (active > 0) select(active)
                 }, onDrag = { change, _ ->
                     change.consume()
@@ -482,7 +485,7 @@ private fun Rink(c: Palette, people: List<Person>, frames: List<Frame>, selected
             }
             people.forEach { s ->
                 val x = w * s.x; val y = h * s.y
-                val radius = if (s.id == selected) 23f else 19f
+                val radius = if (s.id == selected) 29f else 25f
                 drawOval(Color(0x55000000), Offset(x - 20f, y + 16f), androidx.compose.ui.geometry.Size(40f, 12f))
                 drawCircle(Color(s.color).copy(alpha = .22f), radius * 1.45f, Offset(x, y))
                 drawCircle(Color(s.color), radius, Offset(x, y))
