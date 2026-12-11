@@ -3,6 +3,11 @@ package ru.icechoreo.icechoreostudio
 import android.os.Bundle
 import android.content.Context
 import android.media.MediaPlayer
+import android.opengl.GLES20
+import android.opengl.GLSurfaceView
+import android.opengl.Matrix
+import android.view.MotionEvent
+import androidx.compose.ui.viewinterop.AndroidView
 import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -348,61 +353,292 @@ private fun Editor(
 
 @Composable
 private fun Rink(c: Palette, people: List<Person>, frames: List<Frame>, selected: Int, threeD: Boolean, select: (Int) -> Unit, move: (Int, Float, Float) -> Unit, modifier: Modifier) {
-    Canvas(modifier.clip(RoundedCornerShape(20.dp)).background(c.ice).border(1.dp, c.accent.copy(alpha = .4f), RoundedCornerShape(20.dp))
-        .pointerInput(people, selected) {
-            var active = selected
-            detectDragGestures(onDragStart = { point ->
-                active = people.minByOrNull { hypot((it.x * size.width - point.x).toDouble(), (it.y * size.height - point.y).toDouble()) }?.id ?: -1
-                if (active > 0) select(active)
-            }, onDrag = { change, _ ->
-                change.consume()
-                if (active > 0) move(active, change.position.x / size.width, change.position.y / size.height)
-            })
-        }) {
-        val w = size.width; val h = size.height; val line = Color(0xFF8AB8CB)
-        drawRoundRect(Color(0xFFEAF7FC), cornerRadius = androidx.compose.ui.geometry.CornerRadius(22f))
-        drawRoundRect(line, Offset(w * .035f, h * .04f), androidx.compose.ui.geometry.Size(w * .93f, h * .92f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(26f), style = Stroke(3f))
-        drawLine(line, Offset(w * .035f, h * .5f), Offset(w * .965f, h * .5f), 2f)
-        drawCircle(line, 2f, Offset(w * .5f, h * .5f), style = Stroke(2f))
-        drawCircle(line, h * .105f, Offset(w * .5f, h * .5f), style = Stroke(2f))
-        drawLine(line.copy(alpha = .5f), Offset(w * .33f, h * .04f), Offset(w * .33f, h * .96f), 1.5f)
-        drawLine(line.copy(alpha = .5f), Offset(w * .67f, h * .04f), Offset(w * .67f, h * .96f), 1.5f)
-        if (threeD) {
-            drawLine(line, Offset(w * .08f, h * .18f), Offset(w * .92f, h * .08f), 2f)
-            drawLine(line, Offset(w * .08f, h * .82f), Offset(w * .92f, h * .92f), 2f)
+    if (threeD) {
+        val context = LocalContext.current
+        var glView by remember { mutableStateOf<OpenGlRinkView?>(null) }
+        DisposableEffect(glView) {
+            glView?.onResume()
+            onDispose { glView?.onPause() }
         }
-        val ids = frames.flatMap { it.people }.map { it.id }.distinct()
-        ids.forEach { id ->
-            val route = frames.mapNotNull { frame -> frame.people.firstOrNull { it.id == id } }
-            for (i in 0 until route.lastIndex) {
-                val a = route[i]; val b = route[i + 1]
-                val ax = if (threeD) w * (.12f + a.x * .76f) else w * a.x
-                val ay = if (threeD) h * (.10f + a.y * .80f) else h * a.y
-                val bx = if (threeD) w * (.12f + b.x * .76f) else w * b.x
-                val by = if (threeD) h * (.10f + b.y * .80f) else h * b.y
-                drawLine(Color(a.color).copy(alpha = .38f), Offset(ax, ay), Offset(bx, by), 4f, cap = StrokeCap.Round)
+        AndroidView(
+            modifier = modifier.clip(RoundedCornerShape(20.dp)).border(1.dp, c.accent.copy(alpha = .4f), RoundedCornerShape(20.dp))
+                .pointerInput(people, selected) {
+                    var active = selected
+                    detectDragGestures(onDragStart = { point ->
+                        val nx = (point.x / size.width).coerceIn(0f, 1f)
+                        val ny = (point.y / size.height).coerceIn(0f, 1f)
+                        active = people.minByOrNull { hypot((it.x - nx).toDouble(), (it.y - ny).toDouble()) }?.id ?: -1
+                        if (active > 0) select(active)
+                    }, onDrag = { change, _ ->
+                        change.consume()
+                        if (active > 0) move(active, change.position.x / size.width, change.position.y / size.height)
+                    })
+                },
+            factory = { ctx -> OpenGlRinkView(ctx).also { glView = it } },
+            update = { it.renderer.setScene(people, frames, selected) }
+        )
+    } else {
+        Canvas(modifier.clip(RoundedCornerShape(20.dp)).background(c.ice).border(1.dp, c.accent.copy(alpha = .4f), RoundedCornerShape(20.dp))
+            .pointerInput(people, selected) {
+                var active = selected
+                detectDragGestures(onDragStart = { point ->
+                    active = people.minByOrNull { hypot((it.x * size.width - point.x).toDouble(), (it.y * size.height - point.y).toDouble()) }?.id ?: -1
+                    if (active > 0) select(active)
+                }, onDrag = { change, _ ->
+                    change.consume()
+                    if (active > 0) move(active, change.position.x / size.width, change.position.y / size.height)
+                })
+            }) {
+            val w = size.width; val h = size.height; val line = Color(0xFF8AB8CB)
+            drawRoundRect(Color(0xFFEAF7FC), cornerRadius = androidx.compose.ui.geometry.CornerRadius(22f))
+            drawRoundRect(line, Offset(w * .035f, h * .04f), androidx.compose.ui.geometry.Size(w * .93f, h * .92f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(26f), style = Stroke(3f))
+            drawLine(line, Offset(w * .035f, h * .5f), Offset(w * .965f, h * .5f), 2f)
+            drawCircle(line, 2f, Offset(w * .5f, h * .5f), style = Stroke(2f))
+            drawCircle(line, h * .105f, Offset(w * .5f, h * .5f), style = Stroke(2f))
+            drawLine(line.copy(alpha = .5f), Offset(w * .33f, h * .04f), Offset(w * .33f, h * .96f), 1.5f)
+            drawLine(line.copy(alpha = .5f), Offset(w * .67f, h * .04f), Offset(w * .67f, h * .96f), 1.5f)
+            val ids = frames.flatMap { it.people }.map { it.id }.distinct()
+            ids.forEach { id ->
+                val route = frames.mapNotNull { frame -> frame.people.firstOrNull { it.id == id } }
+                for (i in 0 until route.lastIndex) {
+                    val a = route[i]; val b = route[i + 1]
+                    drawLine(Color(a.color).copy(alpha = .38f), Offset(w * a.x, h * a.y), Offset(w * b.x, h * b.y), 4f, cap = StrokeCap.Round)
+                }
             }
-        }
-        people.forEach { s ->
-            val x = if (threeD) w * (.12f + s.x * .76f) else w * s.x
-            val y = if (threeD) h * (.10f + s.y * .80f) else h * s.y
-            val scale = if (threeD) (.72f + s.y * .42f) else 1f
-            val radius = (if (s.id == selected) 23f else 19f) * scale
-            drawOval(Color(0x55000000), Offset(x - 20f * scale, y + 16f * scale), androidx.compose.ui.geometry.Size(40f * scale, 12f * scale))
-            drawCircle(Color(s.color).copy(alpha = .22f), radius * 1.45f, Offset(x, y))
-            drawCircle(Color(s.color), radius, Offset(x, y))
-            drawCircle(Color.White.copy(alpha = .9f), radius, Offset(x, y), style = Stroke(if (s.id == selected) 3f else 1.5f))
-            drawCircle(Color(0xFFFFE0BD), 5.5f * scale, Offset(x, y - 9f * scale))
-            drawLine(Color.White, Offset(x, y - 3f * scale), Offset(x, y + 10f * scale), 3f * scale, cap = StrokeCap.Round)
-            drawLine(Color.White, Offset(x - 10f * scale, y + 1f * scale), Offset(x + 10f * scale, y - 4f * scale), 2.5f * scale, cap = StrokeCap.Round)
-            drawLine(Color.White, Offset(x, y + 9f * scale), Offset(x - 8f * scale, y + 19f * scale), 2.5f * scale, cap = StrokeCap.Round)
-            drawLine(Color.White, Offset(x, y + 9f * scale), Offset(x + 8f * scale, y + 19f * scale), 2.5f * scale, cap = StrokeCap.Round)
-            drawContext.canvas.nativeCanvas.drawText(s.name.take(14), x, y + 38f,
-                android.graphics.Paint().apply { color = android.graphics.Color.DKGRAY; textSize = 25f; textAlign = android.graphics.Paint.Align.CENTER; isFakeBoldText = true })
+            people.forEach { s ->
+                val x = w * s.x; val y = h * s.y
+                val radius = if (s.id == selected) 23f else 19f
+                drawOval(Color(0x55000000), Offset(x - 20f, y + 16f), androidx.compose.ui.geometry.Size(40f, 12f))
+                drawCircle(Color(s.color).copy(alpha = .22f), radius * 1.45f, Offset(x, y))
+                drawCircle(Color(s.color), radius, Offset(x, y))
+                drawCircle(Color.White.copy(alpha = .9f), radius, Offset(x, y), style = Stroke(if (s.id == selected) 3f else 1.5f))
+                drawCircle(Color(0xFFFFE0BD), 5.5f, Offset(x, y - 9f))
+                drawLine(Color.White, Offset(x, y - 3f), Offset(x, y + 10f), 3f, cap = StrokeCap.Round)
+                drawLine(Color.White, Offset(x - 10f, y + 1f), Offset(x + 10f, y - 4f), 2.5f, cap = StrokeCap.Round)
+                drawLine(Color.White, Offset(x, y + 9f), Offset(x - 8f, y + 19f), 2.5f, cap = StrokeCap.Round)
+                drawLine(Color.White, Offset(x, y + 9f), Offset(x + 8f, y + 19f), 2.5f, cap = StrokeCap.Round)
+                drawContext.canvas.nativeCanvas.drawText(s.name.take(14), x, y + 38f,
+                    android.graphics.Paint().apply { color = android.graphics.Color.DKGRAY; textSize = 25f; textAlign = android.graphics.Paint.Align.CENTER; isFakeBoldText = true })
+            }
         }
     }
 }
 
+private class OpenGlRinkView(context: Context) : GLSurfaceView(context) {
+    val renderer = Rink3DRenderer()
+    init {
+        setEGLContextClientVersion(2)
+        setRenderer(renderer)
+        renderMode = RENDERMODE_CONTINUOUSLY
+        preserveEGLContextOnPause = true
+    }
+}
+
+private class Rink3DRenderer : GLSurfaceView.Renderer {
+    @Volatile private var people: List<Person> = emptyList()
+    @Volatile private var frames: List<Frame> = emptyList()
+    @Volatile private var selected: Int = -1
+    private var program = 0
+    private var positionHandle = 0
+    private var mvpHandle = 0
+    private var colorHandle = 0
+    private val projection = FloatArray(16)
+    private val view = FloatArray(16)
+    private val vp = FloatArray(16)
+    private val model = FloatArray(16)
+    private val mvp = FloatArray(16)
+    private val temp = FloatArray(16)
+    private val sphere = makeSphere()
+    private val vertexShader = """
+        uniform mat4 uMvp;
+        attribute vec3 aPosition;
+        void main() { gl_Position = uMvp * vec4(aPosition, 1.0); }
+    """
+    private val fragmentShader = """
+        precision mediump float;
+        uniform vec4 uColor;
+        void main() { gl_FragColor = uColor; }
+    """
+
+    fun setScene(newPeople: List<Person>, newFrames: List<Frame>, selectedId: Int) {
+        people = newPeople.toList()
+        frames = newFrames.toList()
+        selected = selectedId
+    }
+
+    override fun onSurfaceCreated(gl: javax.microedition.khronos.opengles.GL10?, config: javax.microedition.khronos.egl.EGLConfig?) {
+        GLES20.glClearColor(0.055f, 0.10f, 0.14f, 1f)
+        GLES20.glEnable(GLES20.GL_DEPTH_TEST)
+        GLES20.glEnable(GLES20.GL_BLEND)
+        GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+        program = GLES20.glCreateProgram()
+        val vs = compileShader(GLES20.GL_VERTEX_SHADER, vertexShader)
+        val fs = compileShader(GLES20.GL_FRAGMENT_SHADER, fragmentShader)
+        GLES20.glAttachShader(program, vs); GLES20.glAttachShader(program, fs); GLES20.glLinkProgram(program)
+        positionHandle = GLES20.glGetAttribLocation(program, "aPosition")
+        mvpHandle = GLES20.glGetUniformLocation(program, "uMvp")
+        colorHandle = GLES20.glGetUniformLocation(program, "uColor")
+    }
+
+    override fun onSurfaceChanged(gl: javax.microedition.khronos.opengles.GL10?, width: Int, height: Int) {
+        GLES20.glViewport(0, 0, width, height)
+        Matrix.perspectiveM(projection, 0, 43f, width.toFloat() / height.coerceAtLeast(1), 0.1f, 80f)
+        Matrix.setLookAtM(view, 0, 0f, -11.5f, 12.5f, 0f, 0f, 0f, 0f, 0f, 1f)
+        Matrix.multiplyMM(vp, 0, projection, 0, view, 0)
+    }
+
+    override fun onDrawFrame(gl: javax.microedition.khronos.opengles.GL10?) {
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+        GLES20.glUseProgram(program)
+        drawPlane()
+        drawRinkMarkings()
+        drawRoutes()
+        people.forEach { drawSkater(it) }
+    }
+
+    private fun drawPlane() {
+        drawTriangles(floatArrayOf(-4f,-7f,0f, 4f,-7f,0f, 4f,7f,0f, -4f,-7f,0f, 4f,7f,0f, -4f,7f,0f), floatArrayOf(.80f,.91f,.96f,1f))
+        val border = floatArrayOf(-4f,-7f,.025f, 4f,-7f,.025f, 4f,7f,.025f, -4f,7f,.025f, -4f,-7f,.025f)
+        drawLines(border, floatArrayOf(.24f,.55f,.68f,1f), 5f)
+    }
+
+    private fun drawRinkMarkings() {
+        val line = floatArrayOf(.35f,.62f,.72f,.9f)
+        drawLines(floatArrayOf(-4f,0f,.035f, 4f,0f,.035f), line, 2.5f)
+        drawLines(floatArrayOf(-1.3f,-7f,.035f, -1.3f,7f,.035f, 1.3f,7f,.035f, 1.3f,-7f,.035f), line, 2f)
+        val circle = FloatArray(97 * 3)
+        for (i in 0..96) {
+            val a = (i / 96f) * (Math.PI * 2).toFloat()
+            circle[i*3] = kotlin.math.cos(a) * 1.15f
+            circle[i*3+1] = kotlin.math.sin(a) * 1.15f
+            circle[i*3+2] = .04f
+        }
+        drawLines(circle, line, 2f)
+    }
+
+    private fun drawRoutes() {
+        val ids = frames.flatMap { it.people }.map { it.id }.distinct()
+        ids.forEach { id ->
+            val route = frames.mapNotNull { f -> f.people.firstOrNull { it.id == id } }
+            if (route.size < 2) return@forEach
+            val vertices = FloatArray(route.size * 3)
+            route.forEachIndexed { index, p ->
+                vertices[index*3] = (p.x - .5f) * 6.7f
+                vertices[index*3+1] = (p.y - .5f) * 12f
+                vertices[index*3+2] = .07f
+            }
+            val col = color(route.first().color, .42f)
+            drawLines(vertices, col, 3f)
+        }
+    }
+
+    private fun drawSkater(p: Person) {
+        val x = (p.x - .5f) * 6.7f
+        val y = (p.y - .5f) * 12f
+        val col = color(p.color, 1f)
+        val highlight = if (p.id == selected) floatArrayOf(1f, .86f, .30f, 1f) else floatArrayOf(.94f,.97f,1f,1f)
+        // Shadow, torso, head, arms and legs are independent 3D primitives.
+        drawSphere(x, y, .11f, .34f, .10f, .025f, floatArrayOf(.12f,.18f,.22f,.28f))
+        drawSegment(x, y, .20f, x, y, .92f, .105f, col)
+        drawSphere(x, y, 1.13f, .19f, .19f, .19f, floatArrayOf(1f,.79f,.63f,1f))
+        drawSegment(x, y, .78f, x-.29f, y-.02f, .46f, .055f, highlight)
+        drawSegment(x, y, .78f, x+.29f, y+.02f, .46f, .055f, highlight)
+        drawSegment(x, y, .22f, x-.20f, y-.16f, .035f, .065f, highlight)
+        drawSegment(x, y, .22f, x+.20f, y+.16f, .035f, .065f, highlight)
+        drawSegment(x-.22f, y-.16f, .035f, x-.32f, y-.22f, .02f, .035f, floatArrayOf(.18f,.25f,.31f,1f))
+        drawSegment(x+.22f, y+.16f, .035f, x+.32f, y+.22f, .02f, .035f, floatArrayOf(.18f,.25f,.31f,1f))
+    }
+
+    private fun drawSphere(x: Float, y: Float, z: Float, sx: Float, sy: Float, sz: Float, color: FloatArray) {
+        Matrix.setIdentityM(model, 0)
+        Matrix.translateM(model, 0, x, y, z)
+        Matrix.scaleM(model, 0, sx, sy, sz)
+        drawMesh(sphere, GLES20.GL_TRIANGLES, color)
+    }
+
+    private fun drawSegment(ax: Float, ay: Float, az: Float, bx: Float, by: Float, bz: Float, radius: Float, color: FloatArray) {
+        val dx = bx-ax; val dy = by-ay; val dz = bz-az
+        val length = kotlin.math.sqrt(dx*dx+dy*dy+dz*dz).coerceAtLeast(.001f)
+        val midX = (ax+bx)/2f; val midY = (ay+by)/2f; val midZ = (az+bz)/2f
+        Matrix.setIdentityM(model, 0)
+        Matrix.translateM(model, 0, midX, midY, midZ)
+        Matrix.scaleM(model, 0, radius, radius, length/2f)
+        // The primitive is a vertical capsule-like sphere; rotate its long axis onto the segment.
+        val angle = Math.toDegrees(kotlin.math.acos((dz/length).coerceIn(-1f,1f)).toDouble()).toFloat()
+        val axisX = -dy; val axisY = dx
+        if (kotlin.math.abs(angle) > .1f && kotlin.math.abs(axisX)+kotlin.math.abs(axisY) > .0001f)
+            Matrix.rotateM(model, 0, angle, axisX, axisY, 0f)
+        drawMesh(sphere, GLES20.GL_TRIANGLES, color)
+    }
+
+    private fun drawLines(vertices: FloatArray, color: FloatArray, width: Float) {
+        val buffer = java.nio.ByteBuffer.allocateDirect(vertices.size*4).order(java.nio.ByteOrder.nativeOrder()).asFloatBuffer()
+        buffer.put(vertices).position(0)
+        Matrix.setIdentityM(model,0); Matrix.multiplyMM(temp,0,vp,0,model,0)
+        GLES20.glUniformMatrix4fv(mvpHandle,1,false,temp,0); GLES20.glUniform4fv(colorHandle,1,color,0)
+        GLES20.glLineWidth(width)
+        GLES20.glEnableVertexAttribArray(positionHandle)
+        GLES20.glVertexAttribPointer(positionHandle,3,GLES20.GL_FLOAT,false,0,buffer)
+        GLES20.glDrawArrays(GLES20.GL_LINE_STRIP,0,vertices.size/3)
+        GLES20.glDisableVertexAttribArray(positionHandle)
+    }
+
+    private fun drawTriangles(vertices: FloatArray, color: FloatArray) {
+        val buffer = java.nio.ByteBuffer.allocateDirect(vertices.size*4).order(java.nio.ByteOrder.nativeOrder()).asFloatBuffer()
+        buffer.put(vertices).position(0)
+        Matrix.setIdentityM(model,0); Matrix.multiplyMM(temp,0,vp,0,model,0)
+        GLES20.glUniformMatrix4fv(mvpHandle,1,false,temp,0); GLES20.glUniform4fv(colorHandle,1,color,0)
+        GLES20.glEnableVertexAttribArray(positionHandle)
+        GLES20.glVertexAttribPointer(positionHandle,3,GLES20.GL_FLOAT,false,0,buffer)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES,0,vertices.size/3)
+        GLES20.glDisableVertexAttribArray(positionHandle)
+    }
+
+    private fun drawMesh(vertices: FloatArray, mode: Int, color: FloatArray) {
+        val buffer = java.nio.ByteBuffer.allocateDirect(vertices.size*4).order(java.nio.ByteOrder.nativeOrder()).asFloatBuffer()
+        buffer.put(vertices).position(0)
+        Matrix.multiplyMM(temp,0,vp,0,model,0)
+        GLES20.glUniformMatrix4fv(mvpHandle,1,false,temp,0); GLES20.glUniform4fv(colorHandle,1,color,0)
+        GLES20.glEnableVertexAttribArray(positionHandle)
+        GLES20.glVertexAttribPointer(positionHandle,3,GLES20.GL_FLOAT,false,0,buffer)
+        GLES20.glDrawArrays(mode,0,vertices.size/3)
+        GLES20.glDisableVertexAttribArray(positionHandle)
+    }
+
+    private fun compileShader(type: Int, source: String): Int {
+        val shader = GLES20.glCreateShader(type)
+        GLES20.glShaderSource(shader,source); GLES20.glCompileShader(shader)
+        val status = IntArray(1); GLES20.glGetShaderiv(shader,GLES20.GL_COMPILE_STATUS,status,0)
+        check(status[0] == GLES20.GL_TRUE) { GLES20.glGetShaderInfoLog(shader) }
+        return shader
+    }
+
+    private fun color(value: Long, alpha: Float): FloatArray = floatArrayOf(
+        ((value shr 16) and 255).toFloat()/255f,
+        ((value shr 8) and 255).toFloat()/255f,
+        (value and 255).toFloat()/255f, alpha
+    )
+
+    private fun makeSphere(): FloatArray {
+        val out = ArrayList<Float>()
+        val stacks = 10; val slices = 14
+        for (i in 0 until stacks) {
+            val p1 = Math.PI * (-.5 + i.toDouble()/stacks)
+            val p2 = Math.PI * (-.5 + (i+1).toDouble()/stacks)
+            for (j in 0 until slices) {
+                val t1 = 2*Math.PI*j/slices; val t2 = 2*Math.PI*(j+1)/slices
+                fun v(phi: Double, theta: Double) = floatArrayOf(
+                    (kotlin.math.cos(phi)*kotlin.math.cos(theta)).toFloat(),
+                    (kotlin.math.cos(phi)*kotlin.math.sin(theta)).toFloat(),
+                    kotlin.math.sin(phi).toFloat()
+                )
+                val a=v(p1,t1); val b=v(p2,t1); val d=v(p1,t2); val e=v(p2,t2)
+                listOf(a,b,d,d,b,e).forEach { q -> out.add(q[0]); out.add(q[1]); out.add(q[2]) }
+            }
+        }
+        return out.toFloatArray()
+    }
+}
 
 private class AudioController(private val context: Context) {
     var player by mutableStateOf<MediaPlayer?>(null)
