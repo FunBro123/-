@@ -394,6 +394,9 @@ private fun Rink(c: Palette, people: List<Person>, frames: List<Frame>, selected
                 IconButton(onClick = { glView?.renderer?.adjustCamera(zoomDelta = 1.5f) }, modifier = Modifier.size(38.dp)) {
                     Icon(Icons.Default.ZoomOut, "Отдалить", tint = Color.White)
                 }
+                IconButton(onClick = { glView?.renderer?.resetCamera() }, modifier = Modifier.size(38.dp)) {
+                    Icon(Icons.Default.CenterFocusStrong, "Сбросить ракурс", tint = Color.White)
+                }
             }
         }
     } else {
@@ -473,6 +476,10 @@ private class Rink3DRenderer : GLSurfaceView.Renderer {
     fun adjustCamera(yawDelta: Float = 0f, zoomDelta: Float = 0f) {
         cameraYaw = (cameraYaw + yawDelta).coerceIn(-65f, 65f)
         cameraDistance = (cameraDistance + zoomDelta).coerceIn(11f, 25f)
+    }
+    fun resetCamera() {
+        cameraYaw = 0f
+        cameraDistance = 17f
     }
     private val vertexShader = """
         uniform mat4 uMvp;
