@@ -992,18 +992,11 @@ private fun Glossary(c: Palette) {
                     Spacer(Modifier.height(8.dp))
                     Text(explanation, color = c.text, fontSize = 14.sp)
                     Spacer(Modifier.height(16.dp))
-                    Text("ВИДЕОУРОК", color = c.accent, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                    Spacer(Modifier.height(5.dp))
-                    Text("Открой поиск видео ВКонтакте по этому элементу и выбери урок от тренера или спортивной школы.", color = c.muted, fontSize = 12.sp)
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedButton(onClick = {
-                        val url = "https://vk.com/video?q=" + android.net.Uri.encode(searchTerm)
-                        context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)))
-                    }, modifier = Modifier.fillMaxWidth()) {
-                        Icon(Icons.Default.PlayCircle, null)
-                        Spacer(Modifier.width(6.dp))
-                        Text("Найти видео во ВКонтакте")
-                    }
+                    Text(
+                        "Если хотите посмотреть, как выполнять «${term.name}», то введите в поиск в браузере Google Chrome: «${searchTerm}».",
+                        color = c.muted,
+                        fontSize = 12.sp
+                    )
                 }
             },
             confirmButton = { TextButton(onClick = { selectedTerm = null }) { Text("Закрыть") } }
