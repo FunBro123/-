@@ -1511,9 +1511,29 @@ private fun demoFormation(term: String): List<Frame> {
         "Прыжок", "Прыжковый элемент", "Ойлер", "Перекидной", "Сальхов", "Тулуп", "Риттбергер", "Флип", "Лутц", "Аксель" ->
             listOf(.18f to .62f, .34f to .52f, .50f to .30f, .66f to .52f, .84f to .62f)
         else -> {
-            // Для терминов без отдельной технической траектории используется неподвижная
-            // учебная схема, а не случайная имитация другого элемента.
-            listOf(.50f to .50f, .50f to .50f, .50f to .50f, .50f to .50f)
+            // Для остальных терминов строится отдельная движущаяся учебная траектория.
+            // Форма и направление зависят от названия термина, поэтому схемы не сводятся
+            // к одной неподвижной точке. Это условная визуализация, не нормативная техника.
+            val seed = term.hashCode() and 0x7fffffff
+            val pattern = seed % 8
+            val direction = if ((seed / 8) % 2 == 0) 1f else -1f
+            val shift = ((seed / 16) % 5 - 2) * .035f
+            (0..3).map { phase ->
+                val t = phase / 3f
+                val x: Float
+                val y: Float
+                when (pattern) {
+                    0 -> { x = .14f + .72f * t; y = .50f + direction * .22f * kotlin.math.sin(t * Math.PI).toFloat() + shift }
+                    1 -> { x = .14f + .72f * t; y = .25f + .50f * t + direction * shift }
+                    2 -> { x = .50f + .30f * kotlin.math.cos((t * 1.5 + seed % 4) * Math.PI).toFloat(); y = .50f + .22f * kotlin.math.sin((t * 1.5 + seed % 4) * Math.PI).toFloat() }
+                    3 -> { x = .14f + .72f * t; y = .50f + direction * (if (phase % 2 == 0) .20f else -.20f) + shift }
+                    4 -> { x = .16f + .68f * t; y = .20f + .60f * (1f - kotlin.math.abs(2f * t - 1f)) + shift }
+                    5 -> { x = .50f + direction * (.30f * (t - .5f) * 2f); y = .18f + .64f * t + shift }
+                    6 -> { x = .50f + .28f * kotlin.math.sin(t * 2.0 * Math.PI).toFloat(); y = .50f + .25f * (2f * t - 1f) + shift }
+                    else -> { x = .14f + .72f * t; y = .50f + .18f * kotlin.math.sin((t * 2.0 + seed % 3) * Math.PI).toFloat() + shift }
+                }
+                x.coerceIn(.08f, .92f) to y.coerceIn(.08f, .92f)
+            }
         }
     }
 
