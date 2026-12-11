@@ -17,6 +17,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -389,20 +390,13 @@ private fun Rink(c: Palette, people: List<Person>, frames: List<Frame>, selected
                     var multiTouchStarted = false
                     var activeId = -1
                     var dragging = false
-                    val longPress = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
-                        do {
-                            val event = awaitPointerEvent(PointerEventPass.Initial)
-                            if (event.changes.count { it.pressed } >= 2) return@withTimeoutOrNull null
-                        } while (event.changes.any { it.pressed })
-                        null
-                    }
-                    // If the finger is still down after the long-press timeout, begin moving the nearest skater.
-                    if (down.pressed && longPress == null) {
-                        val nx = (down.position.x / size.width).coerceIn(0f, 1f)
-                        val ny = (down.position.y / size.height).coerceIn(0f, 1f)
+                    val longPress = awaitLongPressOrCancellation(down.id)
+                    if (longPress != null) {
+                        val nx = (longPress.position.x / size.width).coerceIn(0f, 1f)
+                        val ny = (longPress.position.y / size.height).coerceIn(0f, 1f)
                         val nearest = people.minByOrNull { hypot((it.x - nx).toDouble(), (it.y - ny).toDouble()) }
                         activeId = if (nearest != null && hypot((nearest.x - nx).toDouble(), (nearest.y - ny).toDouble()) <= .16) nearest.id else -1
-                        if (activeId > 0) { select(activeId); dragging = true; down.consume() }
+                        if (activeId > 0) { select(activeId); dragging = true; longPress.consume() }
                     }
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
