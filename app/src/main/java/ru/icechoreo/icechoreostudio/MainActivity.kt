@@ -27,6 +27,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -337,13 +339,34 @@ private fun Editor(
     add: () -> Unit, remove: () -> Unit, play: () -> Unit, stop: () -> Unit, addStep: () -> Unit, rename: () -> Unit,
     direction: (Int, String) -> Unit
 ) {
+    var rinkExpanded by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(9.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) { Text("Ледовая площадка", color = c.text, fontSize = 20.sp, fontWeight = FontWeight.Bold); Text("Удерживай фигуриста, затем перетаскивай", color = c.muted, fontSize = 11.sp) }
             FilterChip(threeD, toggle3d, label = { Text(if (threeD) "3D" else "2D") }, leadingIcon = { Icon(Icons.Default.ViewInAr, null) })
+            IconButton(onClick = { rinkExpanded = true }) { Icon(Icons.Default.Fullscreen, "Открыть площадку на весь экран", tint = c.text) }
             IconButton(onClick = rename) { Icon(Icons.Default.Edit, "Переименовать", tint = c.text) }
         }
         Rink(c, people, frames, selected, threeD, select, move, Modifier.fillMaxWidth().height(600.dp))
+        if (rinkExpanded) Dialog(onDismissRequest = { rinkExpanded = false }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+            Surface(Modifier.fillMaxSize().padding(8.dp), shape = RoundedCornerShape(22.dp), color = c.bg) {
+                Column(Modifier.fillMaxSize().padding(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Ледовая площадка", color = c.text, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        FilterChip(threeD, toggle3d, label = { Text(if (threeD) "3D" else "2D") }, leadingIcon = { Icon(Icons.Default.ViewInAr, null) })
+                        IconButton(onClick = { rinkExpanded = false }) { Icon(Icons.Default.Close, "Закрыть", tint = c.text) }
+                    }
+                    Text("Удерживай фигуриста и веди пальцем", color = c.muted, fontSize = 12.sp)
+                    Spacer(Modifier.height(8.dp))
+                    Rink(c, people, frames, selected, threeD, select, move, Modifier.fillMaxWidth().weight(1f))
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilledTonalButton(onClick = add, modifier = Modifier.weight(1f)) { Icon(Icons.Default.PersonAdd, null); Text("Добавить") }
+                        FilledTonalButton(onClick = remove, enabled = chosen != null, modifier = Modifier.weight(1f)) { Icon(Icons.Default.PersonRemove, null); Text("Удалить выбранного") }
+                    }
+                }
+            }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             FilledTonalButton(onClick = add, modifier = Modifier.weight(1f)) { Icon(Icons.Default.PersonAdd, null); Text("Фигурист") }
             FilledTonalButton(onClick = remove, enabled = chosen != null, modifier = Modifier.weight(1f)) { Icon(Icons.Default.PersonRemove, null); Text("Удалить") }
@@ -374,6 +397,10 @@ private fun Editor(
 
 @Composable
 private fun Rink(c: Palette, people: List<Person>, frames: List<Frame>, selected: Int, threeD: Boolean, select: (Int) -> Unit, move: (Int, Float, Float) -> Unit, modifier: Modifier) {
+    val latestPeople by rememberUpdatedState(people)
+    val latestSelected by rememberUpdatedState(selected)
+    val latestSelect by rememberUpdatedState(select)
+    val latestMove by rememberUpdatedState(move)
     if (threeD) {
         val context = LocalContext.current
         var glView by remember { mutableStateOf<OpenGlRinkView?>(null) }
@@ -382,7 +409,7 @@ private fun Rink(c: Palette, people: List<Person>, frames: List<Frame>, selected
             onDispose { glView?.onPause() }
         }
         Box(modifier.clip(RoundedCornerShape(20.dp)).border(1.dp, c.accent.copy(alpha = .4f), RoundedCornerShape(20.dp))
-            .pointerInput(glView, people, selected) {
+            .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     var previousCentroidX = 0f
@@ -394,9 +421,9 @@ private fun Rink(c: Palette, people: List<Person>, frames: List<Frame>, selected
                     if (longPress != null) {
                         val nx = (longPress.position.x / size.width).coerceIn(0f, 1f)
                         val ny = (longPress.position.y / size.height).coerceIn(0f, 1f)
-                        val nearest = people.minByOrNull { hypot((it.x - nx).toDouble(), (it.y - ny).toDouble()) }
+                        val nearest = latestPeople.minByOrNull { hypot((it.x - nx).toDouble(), (it.y - ny).toDouble()) }
                         activeId = if (nearest != null && hypot((nearest.x - nx).toDouble(), (nearest.y - ny).toDouble()) <= .16) nearest.id else -1
-                        if (activeId > 0) { select(activeId); dragging = true; longPress.consume() }
+                        if (activeId > 0) { latestSelect(activeId); dragging = true; longPress.consume() }
                     }
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
@@ -422,7 +449,7 @@ private fun Rink(c: Palette, people: List<Person>, frames: List<Frame>, selected
                             multiTouchStarted = false
                             if (dragging && pressed.isNotEmpty()) {
                                 val point = pressed.first().position
-                                move(activeId, point.x / size.width, point.y / size.height)
+                                latestMove(activeId, point.x / size.width, point.y / size.height)
                                 event.changes.forEach { if (it.pressed) it.consume() }
                             }
                         }
@@ -433,7 +460,7 @@ private fun Rink(c: Palette, people: List<Person>, frames: List<Frame>, selected
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
                 factory = { ctx -> OpenGlRinkView(ctx).also { glView = it } },
-                update = { it.renderer.setScene(people, frames, selected) }
+                update = { it.renderer.setScene(latestPeople, frames, latestSelected) }
             )
             Row(
                 Modifier.align(Alignment.BottomEnd).padding(9.dp)
@@ -459,16 +486,16 @@ private fun Rink(c: Palette, people: List<Person>, frames: List<Frame>, selected
         }
     } else {
         Canvas(modifier.clip(RoundedCornerShape(20.dp)).background(c.ice).border(1.dp, c.accent.copy(alpha = .4f), RoundedCornerShape(20.dp))
-            .pointerInput(people, selected) {
+            .pointerInput(Unit) {
                 var active = selected
                 detectDragGesturesAfterLongPress(onDragStart = { point ->
-                    val nearest = people.minByOrNull { hypot((it.x * size.width - point.x).toDouble(), (it.y * size.height - point.y).toDouble()) }
+                    val nearest = latestPeople.minByOrNull { hypot((it.x * size.width - point.x).toDouble(), (it.y * size.height - point.y).toDouble()) }
                     val hitRadius = 72.dp.toPx()
                     active = if (nearest != null && hypot((nearest.x * size.width - point.x).toDouble(), (nearest.y * size.height - point.y).toDouble()) <= hitRadius) nearest.id else -1
-                    if (active > 0) select(active)
+                    if (active > 0) latestSelect(active)
                 }, onDrag = { change, _ ->
                     change.consume()
-                    if (active > 0) move(active, change.position.x / size.width, change.position.y / size.height)
+                    if (active > 0) latestMove(active, change.position.x / size.width, change.position.y / size.height)
                 })
             }) {
             val w = size.width; val h = size.height; val line = Color(0xFF8AB8CB)
