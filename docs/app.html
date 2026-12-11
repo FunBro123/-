@@ -69,8 +69,37 @@ $('beats').onchange=()=>{const beats=+$('beats').value;if(beats){$('stepDuration
 $('programName').onchange=$('discipline').onchange=$('programType').onchange=()=>persist();
 $('theme').onchange=e=>{document.body.style.filter=e.target.value==='light'?'invert(.88) hue-rotate(160deg)':''};
 $('audioFile').onchange=e=>{const f=e.target.files[0];if(!f)return;const a=$('audio');a.src=URL.createObjectURL(f);$('audioName').textContent=f.name};
-function stopPlayback(){clearTimeout(playTimer);playTimer=null;animating=false;$('status').textContent='Воспроизведение остановлено'}
-function playSequence(){if(animating)return;animating=true;$('audio').currentTime=0;$('audio').play().catch(()=>{});let i=stepIndex;const next=()=>{if(!animating||i>=frames.length){stopPlayback();$('audio').pause();return}openStep(i);const duration=frames[i].durationMs||2000;i++;playTimer=setTimeout(next,duration)};next()}
+let animationFrame=null;
+function stopPlayback(){if(animationFrame!==null)cancelAnimationFrame(animationFrame);animationFrame=null;clearTimeout(playTimer);playTimer=null;animating=false;$('status').textContent='Воспроизведение остановлено'}
+function smoothPoint(p0,p1,p2,p3,t){const t2=t*t,t3=t2*t;return .5*((2*p1)+(-p0+p2)*t+(2*p0-5*p1+4*p2-p3)*t2+(-p0+3*p1-3*p2+p3)*t3)}
+function playSequence(){
+ if(animating||!frames.length)return;
+ snapshot();animating=true;$('audio').currentTime=0;$('audio').play().catch(()=>{});
+ let i=stepIndex;
+ const frameAt=(index,id)=>frames[Math.max(0,Math.min(frames.length-1,index))].people.find(p=>p.id===id);
+ const begin=()=>{
+  if(!animating)return;
+  if(i>=frames.length){stopPlayback();$('audio').pause();return}
+  stepIndex=i;people=clone(frames[i].people);renderAll();
+  const duration=Math.max(250,frames[i].durationMs||2000),start=performance.now();
+  const nextFrame=frames[Math.min(i+1,frames.length-1)];
+  const ids=new Set([...frames[i].people.map(p=>p.id),...nextFrame.people.map(p=>p.id)]);
+  const tick=now=>{
+   if(!animating)return;
+   const t=Math.min(1,(now-start)/duration),eased=t*t*(3-2*t);
+   people=frames[i].people.map(source=>{
+    const target=nextFrame.people.find(p=>p.id===source.id);
+    if(!target)return t<1?clone(source):null;
+    const prev=frameAt(i-1,source.id)||source,after=frameAt(i+2,source.id)||target;
+    return {...source,x:Math.max(.02,Math.min(.98,smoothPoint(prev.x,source.x,target.x,after.x,eased))),y:Math.max(.02,Math.min(.98,smoothPoint(prev.y,source.y,target.y,after.y,eased)))};
+   }).filter(Boolean);
+   if(t>=1){nextFrame.people.forEach(p=>{if(!people.some(x=>x.id===p.id))people.push(clone(p))});draw();i++;if(i<frames.length){stepIndex=i;people=clone(frames[i].people);renderAll()}begin();return}
+   draw();animationFrame=requestAnimationFrame(tick);
+  };
+  animationFrame=requestAnimationFrame(tick);
+ };
+ begin();
+}
 $('animateBtn').onclick=playSequence;$('playMusic').onclick=playSequence;$('pauseMusic').onclick=()=>{$('audio').pause();stopPlayback()};$('stopMusic').onclick=()=>{$('audio').pause();$('audio').currentTime=0;stopPlayback()};$('stopAnim').onclick=stopPlayback;
 $('termSearch').oninput=renderTerms;
 function renderTerms(){const q=$('termSearch').value.toLowerCase();$('terms').innerHTML='';terms.filter(t=>(t[0]+' '+t[1]).toLowerCase().includes(q)).forEach(t=>{const d=document.createElement('div');d.className='term';d.innerHTML='<b>'+esc(t[0])+'</b><div class="muted">'+esc(t[1])+'</div>';$('terms').append(d)})}
