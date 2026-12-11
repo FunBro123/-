@@ -59,6 +59,7 @@ private fun App() {
     var discipline by remember { mutableStateOf("Одиночное катание") }
     var programType by remember { mutableStateOf("Произвольная программа") }
     var threeD by remember { mutableStateOf(false) }
+    var bpm by remember { mutableIntStateOf(120) }
     var playing by remember { mutableStateOf(false) }
     var progress by remember { mutableFloatStateOf(0f) }
     var message by remember { mutableStateOf("") }
@@ -185,13 +186,13 @@ private fun App() {
                     Icon(Icons.Default.Info, null, tint = p.accent, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(8.dp)); Text(message, color = p.text, fontSize = 12.sp)
                 }
                 when (tab) {
-                    Tab.EDITOR -> Editor(p, people, frames, selected, threeD, playing, stepIndex, frames.size, chosen,
+                    Tab.EDITOR -> Editor(p, people, frames, selected, threeD, playing, stepIndex, frames.size, chosen, bpm, { bpm = it.coerceIn(30, 300) },
                         { threeD = !threeD }, { selected = it },
                         { id, x, y -> people = people.map { s -> if (s.id == id) s.copy(x = x.coerceIn(.04f, .96f), y = y.coerceIn(.04f, .96f)) else s }; syncFrame() },
                         { addDialog = true }, { people = people.filterNot { it.id == selected }; selected = people.firstOrNull()?.id ?: -1; syncFrame() },
                         { play() }, { addFrame() }, { renameDialog = true },
                         { id, direction -> people = people.map { if (it.id == id) it.copy(direction = direction) else it }; syncFrame() })
-                    Tab.STEPS -> Steps(p, frames, stepIndex, { openFrame(it) }, { addFrame() }, { i, title, element, duration, note -> if (i in frames.indices) frames = frames.toMutableList().also { it[i] = it[i].copy(title = title, element = element, durationMs = duration.coerceIn(250, 30000), note = note) }; message = "Параметры шага обновлены" })
+                    Tab.STEPS -> Steps(p, frames, stepIndex, bpm, { openFrame(it) }, { addFrame() }, { i, title, element, duration, note -> if (i in frames.indices) frames = frames.toMutableList().also { it[i] = it[i].copy(title = title, element = element, durationMs = duration.coerceIn(250, 30000), note = note) }; message = "Параметры шага обновлены" })
                     Tab.WORDS -> Glossary(p)
                     Tab.SETTINGS -> Settings(p, skin, discipline, programType, { skin = it }, { discipline = it }, { programType = it }, { save() }, { load() })
                 }
@@ -221,7 +222,7 @@ private data class Palette(val bg: Color, val panel: Color, val text: Color, val
 
 @Composable
 private fun Editor(
-    c: Palette, people: List<Person>, frames: List<Frame>, selected: Int, threeD: Boolean, playing: Boolean, step: Int, count: Int, chosen: Person?,
+    c: Palette, people: List<Person>, frames: List<Frame>, selected: Int, threeD: Boolean, playing: Boolean, step: Int, count: Int, chosen: Person?, bpm: Int, setBpm: (Int) -> Unit,
     toggle3d: () -> Unit, select: (Int) -> Unit, move: (Int, Float, Float) -> Unit,
     add: () -> Unit, remove: () -> Unit, play: () -> Unit, addStep: () -> Unit, rename: () -> Unit,
     direction: (Int, String) -> Unit
@@ -250,7 +251,7 @@ private fun Editor(
                 }
             }
         }
-        MusicPanel(c)
+        MusicPanel(c, bpm, setBpm)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Шаг " + (step + 1) + " / " + count, color = c.muted, modifier = Modifier.weight(1f))
             OutlinedButton(onClick = addStep) { Icon(Icons.Default.Add, null); Text("Шаг") }
@@ -319,10 +320,9 @@ private fun Rink(c: Palette, people: List<Person>, frames: List<Frame>, selected
 
 
 @Composable
-private fun MusicPanel(c: Palette) {
+private fun MusicPanel(c: Palette, bpm: Int, setBpm: (Int) -> Unit) {
     val context = LocalContext.current
     var audioName by remember { mutableStateOf("Музыка не выбрана") }
-    var bpmText by remember { mutableStateOf("120") }
     var player by remember { mutableStateOf<MediaPlayer?>(null) }
     var isPlaying by remember { mutableStateOf(false) }
     var duration by remember { mutableIntStateOf(0) }
@@ -374,8 +374,7 @@ private fun MusicPanel(c: Palette) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Темп (BPM)", color = c.muted, fontSize = 10.sp)
                 Spacer(Modifier.width(8.dp))
-                OutlinedTextField(value = bpmText, onValueChange = { bpmText = it.filter(Char::isDigit).take(3) }, modifier = Modifier.width(78.dp), singleLine = true, textStyle = androidx.compose.ui.text.TextStyle(fontSize = 12.sp))
-                val bpm = bpmText.toIntOrNull()?.coerceIn(30, 300) ?: 120
+                OutlinedTextField(value = bpm.toString(), onValueChange = { setBpm(it.filter(Char::isDigit).take(3).toIntOrNull() ?: bpm) }, modifier = Modifier.width(78.dp), singleLine = true, textStyle = androidx.compose.ui.text.TextStyle(fontSize = 12.sp))
                 Text(" • Доля: " + "%.2f".format(60f / bpm) + " с", color = c.muted, fontSize = 10.sp)
             }
         }
@@ -383,7 +382,7 @@ private fun MusicPanel(c: Palette) {
 }
 
 @Composable
-private fun Steps(c: Palette, frames: List<Frame>, current: Int, select: (Int) -> Unit, add: () -> Unit, update: (Int, String, String, Int, String) -> Unit) {
+private fun Steps(c: Palette, frames: List<Frame>, current: Int, bpm: Int, select: (Int) -> Unit, add: () -> Unit, update: (Int, String, String, Int, String) -> Unit) {
     var editing by remember { mutableIntStateOf(-1) }
     var editTitle by remember { mutableStateOf("") }
     var editElement by remember { mutableStateOf("Переход") }
@@ -401,7 +400,7 @@ private fun Steps(c: Palette, frames: List<Frame>, current: Int, select: (Int) -
                     Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(38.dp).clip(CircleShape).background(c.accent.copy(alpha = .18f)), contentAlignment = Alignment.Center) { Text((i + 1).toString(), color = c.accent, fontWeight = FontWeight.Bold) }
                         Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) { Text(frames[i].title, color = c.text, fontWeight = FontWeight.SemiBold); Text(frames[i].people.size.toString() + " фигуристов • " + frames[i].element, color = c.muted, fontSize = 12.sp); Text((frames[i].durationMs / 1000f).toString() + " с • " + frames[i].note, color = c.muted, fontSize = 10.sp, maxLines = 1) }
+                        Column(Modifier.weight(1f)) { Text(frames[i].title, color = c.text, fontWeight = FontWeight.SemiBold); Text(frames[i].people.size.toString() + " фигуристов • " + frames[i].element, color = c.muted, fontSize = 12.sp); Text("%.2f с • %.1f доли • ".format(frames[i].durationMs / 1000f, frames[i].durationMs * bpm / 60000f) + frames[i].note, color = c.muted, fontSize = 10.sp, maxLines = 1) }
                         IconButton(onClick = { editing = i; editTitle = frames[i].title; editElement = frames[i].element; editDuration = frames[i].durationMs.toString(); editNote = frames[i].note }) { Icon(Icons.Default.Edit, "Изменить шаг", tint = c.accent) }
                         if (i == current) Icon(Icons.Default.CheckCircle, null, tint = c.accent)
                     }
@@ -417,7 +416,8 @@ private fun Steps(c: Palette, frames: List<Frame>, current: Int, select: (Int) -
             OutlinedTextField(editElement, { editElement = it }, label = { Text("Элемент / движение") }, singleLine = true)
             OutlinedTextField(editDuration, { editDuration = it.filter(Char::isDigit).take(5) }, label = { Text("Длительность, мс") }, singleLine = true)
             OutlinedTextField(editNote, { editNote = it }, label = { Text("Заметка хореографа") })
-            Text("Длительность задаёт скорость анимации. Её можно выставить кратной музыкальной доле.", fontSize = 11.sp, color = c.muted)
+            Text("Темп программы: $bpm BPM. Быстрые настройки длительности:", fontSize = 11.sp, color = c.muted)
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) { listOf(1, 2, 4, 8).forEach { beats -> OutlinedButton(onClick = { editDuration = ((60000f / bpm) * beats).toInt().toString() }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) { Text("$beats дол.", fontSize = 10.sp) } } }
         } },
         confirmButton = { TextButton(onClick = { update(editing, editTitle.ifBlank { "Шаг " + (editing + 1) }, editElement.ifBlank { "Переход" }, editDuration.toIntOrNull() ?: 2000, editNote); editing = -1 }) { Text("Сохранить") } },
         dismissButton = { TextButton(onClick = { editing = -1 }) { Text("Отмена") } }
