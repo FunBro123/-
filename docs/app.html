@@ -136,6 +136,7 @@ function renderTerms(){const q=$('termSearch').value.toLowerCase(),cats=['Все
 function openTerm(t){const old=$('termDialog');if(old)old.remove();const d=document.createElement('div');d.id='termDialog';d.style.cssText='position:fixed;inset:0;background:#000b;z-index:50;display:grid;place-items:center;padding:16px';d.innerHTML='<div style="max-width:620px;width:100%;max-height:90vh;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:18px"><div class="row"><h2 style="margin:0;flex:1">'+esc(t[0])+'</h2><button class="btn" id="closeTerm">Закрыть</button></div><p style="color:var(--accent);font-size:12px">'+esc(t[1].toUpperCase())+'</p><p>'+esc(t[3])+'</p><p class="hint">Учебная схема показывает общий принцип движения, а не заменяет объяснение тренера.</p><button class="btn primary" style="width:100%" id="showDemo">Показать как выполнить «'+esc(t[0])+'»</button></div>';document.body.append(d);$('closeTerm').onclick=()=>d.remove();d.addEventListener('click',e=>{if(e.target===d)d.remove()});$('showDemo').onclick=()=>{d.remove();openDemo(t)}}
 
 function demoFrames(term){
+ // Неизвестная техника не получает выдуманную траекторию: показывается статичная схема.
  const entry=terms.find(t=>t[0]===term),group=entry?.[1]==='Синхронное катание';
  const groupNames=['Блок','Линия','Круг','Колесо','Пересечение','Вертушка','Мельница','Змейка','Диагональный проход','Карусель'];
  const isGroup=group||groupNames.some(n=>term.toLowerCase().includes(n.toLowerCase()));
@@ -156,17 +157,7 @@ function demoFrames(term){
   'Прыжок':[[.18,.62],[.34,.52],[.50,.30],[.66,.52]]
  };
  const key=Object.keys(solo).find(k=>term===k||term.startsWith(k+' '));
- const path=solo[key]||[0,1,2,3].map(i=>{
-  const t=i/3,p=seed%8,dir=(seed&8)?1:-1,shift=((seed>>4)%5-2)*.025;
-  if(p===0)return [.14+.72*t,.5+dir*.22*Math.sin(Math.PI*t)+shift];
-  if(p===1)return [.14+.72*t,.24+.52*t+shift];
-  if(p===2){const q=(t*1.5+(seed%4))*Math.PI;return [.5+.28*Math.cos(q),.5+.22*Math.sin(q)]}
-  if(p===3)return [.14+.72*t,.5+(i%2===0?.19:-.19)*dir+shift];
-  if(p===4)return [.16+.68*t,.2+.6*(1-Math.abs(2*t-1))+shift];
-  if(p===5)return [.5+dir*.28*(2*t-1),.18+.64*t+shift];
-  if(p===6)return [.5+.25*Math.sin(2*Math.PI*t),.5+.24*(2*t-1)+shift];
-  return [.14+.72*t,.5+.18*Math.sin((2*t+seed%3)*Math.PI)+shift];
- });
+ const path=solo[key]||[[.5,.5]];
  return [0,1,2,3].map(phase=>({people:Array.from({length:count},(_,i)=>{
   let x=.5,y=.5;const t=phase/3,angle=2*Math.PI*i/count+t*Math.PI*1.5;
   if(!isGroup){[x,y]=path[phase];}
