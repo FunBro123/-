@@ -50,7 +50,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.hypot
 
-private enum class Tab(val title: String) { EDITOR("Площадка"), STEPS("Шаги"), WORDS("Словарь"), SETTINGS("Настройки") }
+private enum class Tab(val title: String) { EDITOR("Площадка"), STEPS("Шаги"), WORDS("Словарь"), TRAINER("Кабинет"), SETTINGS("Настройки") }
 private enum class Skin { DARK, LIGHT, NEON }
 private data class Person(val id: Int, val name: String, val x: Float, val y: Float, val color: Long, val direction: String = "Вперёд")
 private data class Frame(val title: String, val people: List<Person>, val element: String = "Переход", val durationMs: Int = 2000, val note: String = "")
@@ -287,7 +287,7 @@ private fun App() {
                 NavigationBar(containerColor = p.panel) {
                     Tab.values().forEach { t ->
                         NavigationBarItem(selected = tab == t, onClick = { tab = t },
-                            icon = { Icon(when (t) { Tab.EDITOR -> Icons.Default.GridOn; Tab.STEPS -> Icons.Default.Timeline; Tab.WORDS -> Icons.Default.MenuBook; Tab.SETTINGS -> Icons.Default.Tune }, t.title) },
+                            icon = { Icon(when (t) { Tab.EDITOR -> Icons.Default.GridOn; Tab.STEPS -> Icons.Default.Timeline; Tab.WORDS -> Icons.Default.MenuBook; Tab.TRAINER -> Icons.Default.Groups; Tab.SETTINGS -> Icons.Default.Tune }, t.title) },
                             label = { Text(t.title, fontSize = 10.sp) })
                     }
                 }
@@ -306,6 +306,7 @@ private fun App() {
                         { id, direction -> people = people.map { if (it.id == id) it.copy(direction = direction) else it }; syncFrame() })
                     Tab.STEPS -> Steps(p, frames, stepIndex, bpm, { openFrame(it) }, { addFrame() }, { i, title, element, duration, note -> if (i in frames.indices) frames = frames.toMutableList().also { it[i] = it[i].copy(title = title, element = element, durationMs = duration.coerceIn(250, 30000), note = note) }; message = "Параметры шага обновлены" }, { from, to -> moveFrame(from, to) }, { deleteFrame(it) })
                     Tab.WORDS -> Glossary(p)
+                    Tab.TRAINER -> TrainerCabinet(p)
                     Tab.SETTINGS -> Settings(p, skin, discipline, programType, { skin = it }, { discipline = it }, { programType = it }, { save() }, { load() }, { exportProject() }, { importProject() })
                 }
             }
@@ -1672,6 +1673,69 @@ private fun Settings(c: Palette, skin: Skin, discipline: String, type: String, s
             }
         }
         Text("3D-сцена и проверка траекторий предназначены для предварительного планирования. Перед использованием программы на льду проверьте построения и безопасность с тренером.", color = c.muted, fontSize = 11.sp)
+    }
+}
+
+
+@Composable
+private fun TrainerCabinet(c: Palette) {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("coach_cabinet", Context.MODE_PRIVATE) }
+    val athletes = remember { mutableStateListOf<String>() }
+    val sessions = remember { mutableStateListOf<String>() }
+    val diary = remember { mutableStateListOf<String>() }
+    var section by remember { mutableStateOf("Спортсмены") }
+    var name by remember { mutableStateOf("") }
+    var group by remember { mutableStateOf("") }
+    var detail by remember { mutableStateOf("") }
+    var date by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        fun read(key: String, target: MutableList<String>) {
+            try { val a = JSONArray(prefs.getString(key, "[]") ?: "[]"); for (i in 0 until a.length()) target.add(a.optString(i)) } catch (_: Exception) {}
+        }
+        read("athletes", athletes); read("sessions", sessions); read("diary", diary)
+    }
+    fun persist() {
+        fun array(items: List<String>) = JSONArray().apply { items.forEach { put(it) } }.toString()
+        prefs.edit().putString("athletes", array(athletes)).putString("sessions", array(sessions)).putString("diary", array(diary)).apply()
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Кабинет тренера", color = c.text, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+        Text("Локальный журнал: записи хранятся на этом устройстве.", color = c.muted, fontSize = 11.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            listOf("Спортсмены", "Расписание", "Дневник").forEach { s ->
+                FilterChip(selected = section == s, onClick = { section = s }, label = { Text(s, fontSize = 11.sp) })
+            }
+        }
+        SettingCard(c, when(section) { "Спортсмены" -> "Карточка спортсмена"; "Расписание" -> "Новое занятие"; else -> "Запись тренировки" }) {
+            OutlinedTextField(name, { name = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
+                label = { Text(when(section) { "Спортсмены" -> "Имя спортсмена"; "Расписание" -> "Название занятия"; else -> "Тема тренировки" }) })
+            if (section != "Дневник") OutlinedTextField(group, { group = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
+                label = { Text(if (section == "Спортсмены") "Группа / дисциплина" else "Группа") })
+            OutlinedTextField(date, { date = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
+                label = { Text(if (section == "Расписание") "Дата и время" else "Дата (необязательно)") })
+            OutlinedTextField(detail, { detail = it }, modifier = Modifier.fillMaxWidth(),
+                label = { Text(if (section == "Спортсмены") "Цели и рабочие заметки" else "Задачи и заметки") })
+            Button(onClick = {
+                if (name.isNotBlank()) {
+                    val line = listOf(name.trim(), group.trim(), date.trim(), detail.trim()).filter { it.isNotBlank() }.joinToString(" · ")
+                    when(section) { "Спортсмены" -> athletes.add(line); "Расписание" -> sessions.add(line); else -> diary.add(line) }
+                    persist(); name = ""; group = ""; date = ""; detail = ""
+                }
+            }, modifier = Modifier.fillMaxWidth()) { Text("Сохранить запись") }
+        }
+        val items = when(section) { "Спортсмены" -> athletes; "Расписание" -> sessions; else -> diary }
+        SettingCard(c, when(section) { "Спортсмены" -> "Спортсмены (${athletes.size})"; "Расписание" -> "Занятия (${sessions.size})"; else -> "Записи дневника (${diary.size})" }) {
+            if (items.isEmpty()) Text("Пока нет записей.", color = c.muted, fontSize = 12.sp)
+            items.toList().forEachIndexed { index, item ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(item, color = c.text, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { items.removeAt(index); persist() }) { Text("Удалить", color = c.muted) }
+                }
+                Divider(color = c.line)
+            }
+        }
+        Text("Для расширенного планирования, отметок посещаемости, планов, соревнований, видеоразборов и учёта оплат откройте веб-кабинет тренера из веб-студии. Не сохраняйте здесь медицинские и другие чувствительные сведения.", color = c.muted, fontSize = 11.sp)
     }
 }
 
