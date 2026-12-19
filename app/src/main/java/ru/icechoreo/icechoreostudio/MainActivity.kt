@@ -1732,7 +1732,7 @@ private fun TrainerCabinet(c: Palette) {
                     Text(item, color = c.text, fontSize = 12.sp, modifier = Modifier.weight(1f))
                     TextButton(onClick = { items.removeAt(index); persist() }) { Text("Удалить", color = c.muted) }
                 }
-                Divider(color = c.line)
+                Divider(color = c.muted.copy(alpha = 0.25f))
             }
         }
         Text("Для расширенного планирования, отметок посещаемости, планов, соревнований, видеоразборов и учёта оплат откройте веб-кабинет тренера из веб-студии. Не сохраняйте здесь медицинские и другие чувствительные сведения.", color = c.muted, fontSize = 11.sp)
